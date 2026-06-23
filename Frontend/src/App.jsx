@@ -1,21 +1,16 @@
 import { useState, useRef, useCallback, useEffect } from "react";
-
 const MAX_SIZE = 300 * 1024 * 1024; // 300 MB demo ceiling
-
-/* ---------------------------------------------------------------
+/* --------------------------------------------------------------
    Real, dependency-free ZIP / APK inspection.
    An .apk is a ZIP archive, so we read its End Of Central Directory
    record and walk the central directory to list what's really
-   inside the file the person dropped — no fabricated data.
-----------------------------------------------------------------*/
-
+   inside the file the person dropped — no fabricated data.----------------------------------------------------------------*/
 function u16(dv, o) {
   return dv.getUint16(o, true);
 }
 function u32(dv, o) {
   return dv.getUint32(o, true);
 }
-
 function formatBytes(n) {
   if (!n) return "0 B";
   const units = ["B", "KB", "MB", "GB"];
@@ -23,7 +18,6 @@ function formatBytes(n) {
   const val = n / Math.pow(1024, i);
   return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
-
 function findEocd(dv) {
   const len = dv.byteLength;
   const back = Math.min(len, 65557); // 22-byte record + max 65535-byte comment
@@ -33,19 +27,16 @@ function findEocd(dv) {
   }
   return -1;
 }
-
 function parseApk(buffer) {
   const dv = new DataView(buffer);
   const len = buffer.byteLength;
   const isZipMagic = len >= 4 && u32(dv, 0) === 0x04034b50;
   const eocd = findEocd(dv);
   if (eocd === -1) return { isZipMagic, eocdFound: false };
-
   const totalEntries = u16(dv, eocd + 10);
   const cdOffset = u32(dv, eocd + 16);
   const isZip64 = totalEntries === 0xffff || cdOffset === 0xffffffff;
   if (isZip64) return { isZipMagic, eocdFound: true, isZip64: true, totalEntries };
-
   const decoder = new TextDecoder("utf-8");
   const entries = [];
   let ptr = cdOffset;
@@ -64,7 +55,6 @@ function parseApk(buffer) {
   }
   return { isZipMagic, eocdFound: true, isZip64: false, totalEntries, entries, cdOffset };
 }
-
 function hasSigningBlock(buffer, cdOffset) {
   if (!cdOffset) return false;
   const windowSize = Math.min(cdOffset, 300000);
@@ -83,7 +73,6 @@ function hasSigningBlock(buffer, cdOffset) {
   }
   return false;
 }
-
 function analyzeEntries(entries) {
   const hasManifest = entries.some((e) => e.name === "AndroidManifest.xml");
   const dex = entries.filter((e) => /\.dex$/i.test(e.name));
@@ -93,10 +82,8 @@ function analyzeEntries(entries) {
   const signers = entries.filter((e) => e.name.startsWith("META-INF/") && /\.(rsa|dsa|ec|sf)$/i.test(e.name));
   const assets = entries.filter((e) => e.name.startsWith("assets/"));
   const res = entries.filter((e) => e.name.startsWith("res/"));
-
   const sum = (list) => list.reduce((s, e) => s + e.compressedSize, 0);
   const metaEntries = entries.filter((e) => e.name === "AndroidManifest.xml" || e.name.startsWith("META-INF/"));
-
   const cats = [
     { key: "dex", label: "Code (.dex)", color: "var(--c-dex)", size: sum(dex) },
     { key: "native", label: "Native libs", color: "var(--c-native)", size: sum(native) },
@@ -107,7 +94,6 @@ function analyzeEntries(entries) {
   const knownTotal = cats.reduce((s, c) => s + c.size, 0);
   const total = sum(entries);
   cats.push({ key: "other", label: "Other", color: "var(--c-other)", size: Math.max(0, total - knownTotal) });
-
   return {
     hasManifest,
     dexCount: dex.length,
@@ -121,22 +107,17 @@ function analyzeEntries(entries) {
     entryCount: entries.length,
   };
 }
-
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-
 function randomSlug() {
   const chars = "abcdefghijkmnopqrstuvwxyz23456789";
   let s = "";
   for (let i = 0; i < 7; i++) s += chars[Math.floor(Math.random() * chars.length)];
   return s;
 }
-
-/* ---------------------------------------------------------------
-   Small inline icons
-----------------------------------------------------------------*/
-
+/* --------------------------------------------------------------
+   Small inline icons----------------------------------------------------------------*/
 function HangarMark() {
   return (
     <svg className="hangar-mark" width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
@@ -146,7 +127,6 @@ function HangarMark() {
     </svg>
   );
 }
-
 function CrateIcon({ size = 40, scanning = false }) {
   return (
     <span className={`crate ${scanning ? "is-scanning" : ""}`} style={{ width: size, height: size }} aria-hidden="true">
@@ -164,15 +144,11 @@ function CrateIcon({ size = 40, scanning = false }) {
     </span>
   );
 }
-
 function Chip({ ok, children }) {
   return <span className={`chip ${ok ? "chip-ok" : "chip-off"}`}>{children}</span>;
 }
-
-/* ---------------------------------------------------------------
-   Main component
-----------------------------------------------------------------*/
-
+/* --------------------------------------------------------------
+   Main component----------------------------------------------------------------*/
 export default function ApkUploader() {
   const [phase, setPhase] = useState("idle"); // idle | processing | done | error
   const [logs, setLogs] = useState([]);
@@ -185,10 +161,8 @@ export default function ApkUploader() {
   const [shareSlug, setShareSlug] = useState("");
   const [copied, setCopied] = useState(false);
   const [barsReady, setBarsReady] = useState(false);
-
   const inputRef = useRef(null);
   const logIdRef = useRef(0);
-
   useEffect(() => {
     if (phase === "done") {
       const t = setTimeout(() => setBarsReady(true), 60);
@@ -197,17 +171,14 @@ export default function ApkUploader() {
     setBarsReady(false);
     return undefined;
   }, [phase]);
-
   const pushLog = useCallback((text) => {
     const id = ++logIdRef.current;
     setLogs((prev) => [...prev, { id, text, state: "pending", detail: "" }]);
     return id;
   }, []);
-
   const resolveLog = useCallback((id, state, detail) => {
     setLogs((prev) => prev.map((l) => (l.id === id ? { ...l, state, detail: detail || "" } : l)));
   }, []);
-
   const reset = useCallback(() => {
     setPhase("idle");
     setLogs([]);
@@ -220,13 +191,11 @@ export default function ApkUploader() {
     setCopied(false);
     if (inputRef.current) inputRef.current.value = "";
   }, []);
-
   const processFile = useCallback(
     async (file) => {
       setPublished(false);
       setShareSlug("");
       setCopied(false);
-
       if (!file.name.toLowerCase().endsWith(".apk")) {
         setPhase("error");
         setErrorMsg("Hangar only takes .apk files. Find your build and try again.");
@@ -237,12 +206,10 @@ export default function ApkUploader() {
         setErrorMsg(`That build is ${formatBytes(file.size)} — Hangar caps at ${formatBytes(MAX_SIZE)} here.`);
         return;
       }
-
       setPhase("processing");
       setLogs([]);
       setErrorMsg("");
       setFileMeta({ name: file.name, size: file.size, lastModified: file.lastModified });
-
       let id = pushLog("Reading container…");
       await delay(280);
       let buffer;
@@ -255,7 +222,6 @@ export default function ApkUploader() {
         return;
       }
       resolveLog(id, "done", formatBytes(buffer.byteLength));
-
       id = pushLog("Checking the seal…");
       await delay(340);
       const parsed = parseApk(buffer);
@@ -266,59 +232,83 @@ export default function ApkUploader() {
         return;
       }
       resolveLog(id, "done", "intact ZIP container");
-
       id = pushLog("Opening the manifest…");
       await delay(380);
       if (parsed.isZip64) {
-        resolveLog(id, "warn", "large archive — entry list skipped");
-        setResult({ parsed, info: null, signed: false });
-        setPhase("done");
+        resolveLog(
+  id,
+  signed ? "done" : "warn",
+  signed ? "v2/v3 block found" : "none found"
+);
+id = pushLog("Uploading APK to CyberRakshak server...");
+await delay(300);
+try {
+  const backendResult = await uploadToBackend(file);
+  resolveLog(id, "done", "scan completed");
+  setResult({
+    parsed,
+    info,
+    signed,
+    backend: backendResult,
+  });
+  setPhase("done");
+} catch (error) {
+  resolveLog(id, "error", "server error");
+  setPhase("error");
+  setErrorMsg("Failed to upload APK to backend.");
+  return;
+}
         return;
       }
       resolveLog(id, "done", `${parsed.totalEntries} items catalogued`);
-
       id = pushLog("Counting the cargo…");
       await delay(320);
       const info = analyzeEntries(parsed.entries || []);
       resolveLog(id, "done", `${info.categories.length} categories sized`);
-
       id = pushLog("Checking the signing block…");
       await delay(300);
       const signed = hasSigningBlock(buffer, parsed.cdOffset);
       resolveLog(id, signed ? "done" : "warn", signed ? "v2/v3 block found" : "none found");
-
       setResult({ parsed, info, signed });
       setPhase("done");
     },
     [pushLog, resolveLog]
   );
-
-  const onInputChange = (e) => {
+  const onInputChange = (e) => {const uploadToBackend = async (file) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  const response = await fetch(
+    "http://127.0.0.1:5000/api/scan",
+    {
+      method: "POST",
+      body: formData,
+    }
+  );
+  if (!response.ok) {
+    throw new Error("Upload Failed");
+  }
+  return await response.json();
+};
     const file = e.target.files && e.target.files[0];
     if (file) processFile(file);
   };
-
   const onDrop = (e) => {
     e.preventDefault();
     setDragOver(false);
     const file = e.dataTransfer.files && e.dataTransfer.files[0];
     if (file) processFile(file);
   };
-
   const onDragOver = (e) => {
     e.preventDefault();
     setDragOver(true);
   };
-
   const onDragLeave = () => setDragOver(false);
-
   const onKeyActivate = (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       if (inputRef.current) inputRef.current.click();
     }
   };
-
   const clearForTesters = async () => {
     setPublishing(true);
     await delay(550);
@@ -326,7 +316,6 @@ export default function ApkUploader() {
     setPublishing(false);
     setPublished(true);
   };
-
   const copyLink = async () => {
     const link = `https://hangar.app/i/${shareSlug}`;
     try {
@@ -337,9 +326,7 @@ export default function ApkUploader() {
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };
-
   const statusLabel = { idle: "awaiting cargo", processing: "inspecting", done: "cleared", error: "rejected" }[phase];
-
   return (
     <div className="hangar-app">
       <style>{CSS}</style>
@@ -355,7 +342,6 @@ export default function ApkUploader() {
             {statusLabel}
           </div>
         </header>
-
         <section className="hero">
           <p className="eyebrow">internal distribution · not the Play Store</p>
           <h1 className="headline">
@@ -367,7 +353,6 @@ export default function ApkUploader() {
             testers.
           </p>
         </section>
-
         <section className="stage">
           {phase === "idle" ? (
             <div
@@ -413,7 +398,6 @@ export default function ApkUploader() {
               </button>
             </div>
           )}
-
           {phase !== "idle" && (
             <div className="console">
               <div className="console-head">
@@ -425,9 +409,9 @@ export default function ApkUploader() {
                   <li key={l.id} className={`console-line state-${l.state}`}>
                     <span className="line-icon">
                       {l.state === "pending" && <span className="spinner" />}
-                      {l.state === "done" && "✓"}
+                      {l.state === "done" && "3"}
                       {l.state === "warn" && "!"}
-                      {l.state === "error" && "✕"}
+                      {l.state === "error" && "5"}
                     </span>
                     <span className="line-text">{l.text}</span>
                     {l.detail && <span className="line-detail">{l.detail}</span>}
@@ -437,73 +421,25 @@ export default function ApkUploader() {
               {phase === "error" && <p className="error-msg">{errorMsg}</p>}
             </div>
           )}
-
           {phase === "done" && (
             <div className="results">
-              <div className="results-grid">
-                <div className="panel manifest-card">
-                  <p className="card-eyebrow">Manifest</p>
-                  <dl className="kv">
-                    <div className="kv-row">
-                      <dt>items</dt>
-                      <dd>{result && result.parsed.isZip64 ? "—" : result ? result.parsed.totalEntries : "—"}</dd>
-                    </div>
-                    <div className="kv-row">
-                      <dt>seal</dt>
-                      <dd className={result && result.signed ? "ok" : "warn-text"}>
-                        {result && result.signed ? "v2/v3 signed" : "no v2/v3 block"}
-                      </dd>
-                    </div>
-                  </dl>
-                  {result && result.info ? (
-                    <div className="chips">
-                      <Chip ok={result.info.hasManifest}>AndroidManifest.xml</Chip>
-                      <Chip ok={result.info.dexCount > 0}>
-                        {result.info.dexCount} classes.dex
-                      </Chip>
-                      <Chip ok={result.info.hasArsc}>resources.arsc</Chip>
-                      {result.info.abis.length > 0 && <Chip ok>{result.info.abis.join(", ")}</Chip>}
-                      <Chip ok={result.info.signerCount > 0}>
-                        {result.info.signerCount} signer{result.info.signerCount === 1 ? "" : "s"}
-                      </Chip>
-                    </div>
-                  ) : (
-                    <p className="muted">Entry list unavailable for this archive.</p>
-                  )}
-                </div>
-
-                <div className="panel cargo-card">
-                  <p className="card-eyebrow">Cargo breakdown</p>
-                  {result && result.info && result.info.categories.length > 0 ? (
-                    <>
-                      <div className="bar">
-                        {result.info.categories.map((c) => (
-                          <span
-                            key={c.key}
-                            className="bar-seg"
-                            style={{
-                              width: barsReady ? `${((c.size / result.info.total) * 100).toFixed(2)}%` : "0%",
-                              background: c.color,
-                            }}
-                          />
-                        ))}
-                      </div>
-                      <ul className="legend">
-                        {result.info.categories.map((c) => (
-                          <li key={c.key}>
-                            <span className="swatch" style={{ background: c.color }} />
-                            {c.label}
-                            <span className="legend-pct">{((c.size / result.info.total) * 100).toFixed(0)}%</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  ) : (
-                    <p className="muted">Nothing to size yet.</p>
-                  )}
-                </div>
-              </div>
-
+              {result?.backend && (
+  <div className="panel" style={{ marginTop: "15px" }}>
+    <p className="card-eyebrow">CyberRakshak Scan</p>
+    <div className="kv-row">
+      <dt>Filename</dt>
+      <dd>{result.backend.filename}</dd>
+    </div>
+    <div className="kv-row">
+      <dt>Static Score</dt>
+      <dd>{result.backend.static_score}</dd>
+    </div>
+    <div className="kv-row">
+      <dt>Dynamic Score</dt>
+      <dd>{result.backend.dynamic_score}</dd>
+    </div>
+  </div>
+)}
               <div className="publish-row">
                 {!published ? (
                   <button type="button" className="btn-primary" disabled={publishing} onClick={clearForTesters}>
@@ -522,7 +458,6 @@ export default function ApkUploader() {
             </div>
           )}
         </section>
-
         <footer className="ftr">
           Hangar inspects every build locally in your browser — nothing leaves this tab until you clear it for
           testers.
@@ -531,14 +466,10 @@ export default function ApkUploader() {
     </div>
   );
 }
-
-/* ---------------------------------------------------------------
-   Styles
-----------------------------------------------------------------*/
-
+/* --------------------------------------------------------------
+   Styles----------------------------------------------------------------*/
 const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
-
 .hangar-app {
   --bg: #0b1220;
   --panel: #121b2e;
@@ -559,7 +490,6 @@ const CSS = `
   --c-assets: #b98eff;
   --c-meta: #ff8fa3;
   --c-other: #43507a;
-
   position: relative;
   min-height: 100vh;
   background: var(--bg);
@@ -567,9 +497,7 @@ const CSS = `
   font-family: 'IBM Plex Sans', system-ui, sans-serif;
   overflow-x: hidden;
 }
-
 .hangar-app * { box-sizing: border-box; }
-
 .bg-grid {
   position: absolute;
   inset: 0;
@@ -580,19 +508,16 @@ const CSS = `
   animation: driftGrid 70s linear infinite;
   pointer-events: none;
 }
-
 @keyframes driftGrid {
   from { background-position: 0 0, 0 0; }
   to { background-position: 200px 400px, 200px 400px; }
 }
-
 .shell {
   position: relative;
   max-width: 760px;
   margin: 0 auto;
   padding: 40px 24px 64px;
 }
-
 .hdr {
   display: flex;
   align-items: center;
@@ -600,7 +525,6 @@ const CSS = `
   margin-bottom: 56px;
   animation: fadeSlideUp 0.6s ease both;
 }
-
 .wordmark {
   display: flex;
   align-items: center;
@@ -611,12 +535,10 @@ const CSS = `
   letter-spacing: 0.02em;
   color: var(--text);
 }
-
 .hangar-mark { color: var(--amber); flex-shrink: 0; }
 .hangar-mark .door { transition: transform 0.3s ease; transform-origin: center; }
 .wordmark:hover .door-left { transform: translateX(-2px); }
 .wordmark:hover .door-right { transform: translateX(2px); }
-
 .hdr-status {
   display: flex;
   align-items: center;
@@ -626,7 +548,6 @@ const CSS = `
   color: var(--text-dim);
   text-transform: lowercase;
 }
-
 .status-dot {
   width: 7px; height: 7px; border-radius: 50%;
   background: var(--text-faint);
@@ -636,14 +557,11 @@ const CSS = `
 .status-dot.state-processing { background: var(--amber); animation: pulseDot 1s ease-in-out infinite; }
 .status-dot.state-done { background: var(--teal); }
 .status-dot.state-error { background: var(--danger); }
-
 @keyframes pulseDot {
   0%, 100% { box-shadow: 0 0 0 0 rgba(242,169,59,0.5); }
   50% { box-shadow: 0 0 0 4px rgba(242,169,59,0); }
 }
-
 .hero { margin-bottom: 40px; }
-
 .eyebrow {
   font-family: 'IBM Plex Mono', monospace;
   font-size: 12px;
@@ -652,7 +570,6 @@ const CSS = `
   margin: 0 0 14px;
   animation: fadeSlideUp 0.6s ease 0.08s both;
 }
-
 .headline {
   font-family: 'Space Grotesk', sans-serif;
   font-weight: 700;
@@ -665,7 +582,6 @@ const CSS = `
 }
 .headline span:nth-child(1) { animation: fadeSlideUp 0.6s ease 0.16s both; }
 .headline span:nth-child(2) { animation: fadeSlideUp 0.6s ease 0.26s both; color: var(--amber); }
-
 .sub {
   font-size: 16px;
   line-height: 1.6;
@@ -674,16 +590,12 @@ const CSS = `
   margin: 0;
   animation: fadeSlideUp 0.6s ease 0.36s both;
 }
-
 .stage { animation: fadeSlideUp 0.6s ease 0.46s both; }
-
 @keyframes fadeSlideUp {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
-
 /* Dropzone */
-
 .dropzone {
   position: relative;
   height: 220px;
@@ -700,7 +612,6 @@ const CSS = `
 .dropzone.is-drag {
   box-shadow: 0 0 0 1px rgba(242,169,59,0.4), 0 0 40px rgba(242,169,59,0.12);
 }
-
 .dropzone-frame {
   position: absolute;
   inset: 0;
@@ -716,12 +627,10 @@ const CSS = `
   animation: drawFrame 1s ease forwards;
 }
 .dropzone.is-drag .dropzone-frame rect { stroke: var(--amber); }
-
 @keyframes drawFrame {
   from { stroke-dashoffset: 1216; }
   to { stroke-dashoffset: 0; }
 }
-
 .dropzone-content {
   position: relative;
   display: flex;
@@ -731,7 +640,6 @@ const CSS = `
   color: var(--text-dim);
 }
 .dropzone-content .crate { color: var(--amber); }
-
 .dz-title {
   font-size: 16px;
   color: var(--text);
@@ -743,7 +651,6 @@ const CSS = `
   color: var(--text-faint);
   margin: 0;
 }
-
 .visually-hidden {
   position: absolute;
   width: 1px; height: 1px;
@@ -753,9 +660,7 @@ const CSS = `
   white-space: nowrap;
   border: 0;
 }
-
 /* File bar */
-
 .filebar {
   display: flex;
   align-items: center;
@@ -776,7 +681,6 @@ const CSS = `
   white-space: nowrap;
 }
 .filebar-meta { font-size: 12px; color: var(--text-faint); }
-
 .crate { position: relative; display: inline-flex; overflow: hidden; border-radius: 4px; }
 .crate.is-scanning .scan-sweep {
   position: absolute;
@@ -788,9 +692,7 @@ const CSS = `
   0% { top: -40%; }
   100% { top: 100%; }
 }
-
 /* Buttons */
-
 .btn-ghost, .btn-primary {
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 13px;
@@ -808,7 +710,6 @@ const CSS = `
 }
 .btn-ghost:hover { color: var(--text); border-color: var(--text-dim); }
 .btn-ghost:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
-
 .btn-primary {
   background: var(--amber);
   border: none;
@@ -819,9 +720,7 @@ const CSS = `
 .btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(242,169,59,0.25); }
 .btn-primary:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
 .btn-primary:disabled { opacity: 0.6; cursor: default; }
-
 /* Console */
-
 .console {
   margin-top: 18px;
   background: var(--panel);
@@ -842,7 +741,6 @@ const CSS = `
   margin-bottom: 10px;
 }
 .console-head .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); }
-
 .console-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
 .console-line {
   display: flex;
@@ -860,7 +758,6 @@ const CSS = `
 .console-line.state-done .line-text, .console-line.state-warn .line-text { color: var(--text); }
 .line-detail { color: var(--text-faint); font-size: 12px; }
 .line-detail::before { content: "— "; }
-
 .spinner {
   display: inline-block;
   width: 9px; height: 9px;
@@ -870,7 +767,6 @@ const CSS = `
   animation: spin 0.7s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
-
 .error-msg {
   margin: 12px 0 0;
   padding-top: 10px;
@@ -878,9 +774,7 @@ const CSS = `
   font-size: 13px;
   color: var(--danger);
 }
-
 /* Results */
-
 .results { margin-top: 18px; animation: fadeSlideUp 0.4s ease both; }
 .results-grid {
   display: grid;
@@ -901,7 +795,6 @@ const CSS = `
   color: var(--text-faint);
   margin: 0 0 14px;
 }
-
 .kv { margin: 0 0 14px; }
 .kv-row { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
 .kv-row:last-child { border-bottom: none; }
@@ -909,7 +802,6 @@ const CSS = `
 .kv-row dd { margin: 0; font-family: 'IBM Plex Mono', monospace; color: var(--text); }
 .kv-row dd.ok { color: var(--teal); }
 .kv-row dd.warn-text { color: var(--amber); }
-
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
   font-family: 'IBM Plex Mono', monospace;
@@ -920,7 +812,6 @@ const CSS = `
 }
 .chip-ok { color: var(--teal); border-color: rgba(79,209,174,0.35); background: rgba(79,209,174,0.07); }
 .chip-off { color: var(--text-faint); }
-
 .bar {
   display: flex;
   height: 10px;
@@ -930,16 +821,12 @@ const CSS = `
   margin-bottom: 14px;
 }
 .bar-seg { height: 100%; transition: width 0.7s cubic-bezier(0.2,0.7,0.2,1); }
-
 .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
 .legend li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-dim); }
 .legend .swatch { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
 .legend-pct { margin-left: auto; font-family: 'IBM Plex Mono', monospace; color: var(--text-faint); }
-
 .muted { color: var(--text-faint); font-size: 13px; }
-
 .publish-row { margin-top: 16px; display: flex; }
-
 .share { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .share-badge {
   font-family: 'IBM Plex Mono', monospace;
@@ -961,7 +848,6 @@ const CSS = `
   padding: 7px 12px;
   border-radius: 8px;
 }
-
 .ftr {
   margin-top: 48px;
   font-size: 12px;
@@ -969,14 +855,12 @@ const CSS = `
   line-height: 1.6;
   max-width: 460px;
 }
-
 @media (max-width: 640px) {
   .headline { font-size: 38px; }
   .results-grid { grid-template-columns: 1fr; }
   .hdr { margin-bottom: 40px; }
   .hero { margin-bottom: 28px; }
 }
-
 @media (prefers-reduced-motion: reduce) {
   .hangar-app *, .hangar-app *::before, .hangar-app *::after {
     animation-duration: 0.001ms !important;
@@ -984,4 +868,4 @@ const CSS = `
     transition-duration: 0.001ms !important;
   }
 }
-`;
+` ;
