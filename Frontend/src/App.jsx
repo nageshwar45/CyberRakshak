@@ -1,16 +1,12 @@
-import { useState, useRef, useCallback, useEffect } from "react";
+import React, { useState, useRef, useCallback, useEffect } from "react";
+
 const MAX_SIZE = 300 * 1024 * 1024; // 300 MB demo ceiling
+
 /* --------------------------------------------------------------
    Real, dependency-free ZIP / APK inspection.
-   An .apk is a ZIP archive, so we read its End Of Central Directory
-   record and walk the central directory to list what's really
-   inside the file the person dropped — no fabricated data.----------------------------------------------------------------*/
-function u16(dv, o) {
-  return dv.getUint16(o, true);
-}
-function u32(dv, o) {
-  return dv.getUint32(o, true);
-}
+----------------------------------------------------------------*/
+function u16(dv, o) { return dv.getUint16(o, true); }
+function u32(dv, o) { return dv.getUint32(o, true); }
 function formatBytes(n) {
   if (!n) return "0 B";
   const units = ["B", "KB", "MB", "GB"];
@@ -18,15 +14,17 @@ function formatBytes(n) {
   const val = n / Math.pow(1024, i);
   return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
+
 function findEocd(dv) {
   const len = dv.byteLength;
-  const back = Math.min(len, 65557); // 22-byte record + max 65535-byte comment
+  const back = Math.min(len, 65557); 
   const floor = Math.max(0, len - back);
   for (let i = len - 22; i >= floor; i--) {
     if (i >= 0 && u32(dv, i) === 0x06054b50) return i;
   }
   return -1;
 }
+
 function parseApk(buffer) {
   const dv = new DataView(buffer);
   const len = buffer.byteLength;
@@ -37,6 +35,7 @@ function parseApk(buffer) {
   const cdOffset = u32(dv, eocd + 16);
   const isZip64 = totalEntries === 0xffff || cdOffset === 0xffffffff;
   if (isZip64) return { isZipMagic, eocdFound: true, isZip64: true, totalEntries };
+  
   const decoder = new TextDecoder("utf-8");
   const entries = [];
   let ptr = cdOffset;
@@ -55,6 +54,7 @@ function parseApk(buffer) {
   }
   return { isZipMagic, eocdFound: true, isZip64: false, totalEntries, entries, cdOffset };
 }
+
 function hasSigningBlock(buffer, cdOffset) {
   if (!cdOffset) return false;
   const windowSize = Math.min(cdOffset, 300000);
@@ -64,15 +64,13 @@ function hasSigningBlock(buffer, cdOffset) {
   for (let i = 0; i <= bytes.length - magic.length; i++) {
     let match = true;
     for (let j = 0; j < magic.length; j++) {
-      if (bytes[i + j] !== magic[j]) {
-        match = false;
-        break;
-      }
+      if (bytes[i + j] !== magic[j]) { match = false; break; }
     }
     if (match) return true;
   }
   return false;
 }
+
 function analyzeEntries(entries) {
   const hasManifest = entries.some((e) => e.name === "AndroidManifest.xml");
   const dex = entries.filter((e) => /\.dex$/i.test(e.name));
@@ -84,6 +82,7 @@ function analyzeEntries(entries) {
   const res = entries.filter((e) => e.name.startsWith("res/"));
   const sum = (list) => list.reduce((s, e) => s + e.compressedSize, 0);
   const metaEntries = entries.filter((e) => e.name === "AndroidManifest.xml" || e.name.startsWith("META-INF/"));
+  
   const cats = [
     { key: "dex", label: "Code (.dex)", color: "var(--c-dex)", size: sum(dex) },
     { key: "native", label: "Native libs", color: "var(--c-native)", size: sum(native) },
@@ -94,30 +93,21 @@ function analyzeEntries(entries) {
   const knownTotal = cats.reduce((s, c) => s + c.size, 0);
   const total = sum(entries);
   cats.push({ key: "other", label: "Other", color: "var(--c-other)", size: Math.max(0, total - knownTotal) });
-  return {
-    hasManifest,
-    dexCount: dex.length,
-    hasArsc: !!arsc,
-    abis,
-    signerCount: signers.length,
-    assetsCount: assets.length,
-    resCount: res.length,
-    categories: cats.filter((c) => c.size > 0),
-    total,
-    entryCount: entries.length,
-  };
+  
+  return { hasManifest, dexCount: dex.length, hasArsc: !!arsc, abis, signerCount: signers.length, assetsCount: assets.length, resCount: res.length, categories: cats.filter((c) => c.size > 0), total, entryCount: entries.length };
 }
-function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+
+function delay(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 function randomSlug() {
   const chars = "abcdefghijkmnopqrstuvwxyz23456789";
   let s = "";
   for (let i = 0; i < 7; i++) s += chars[Math.floor(Math.random() * chars.length)];
   return s;
 }
+
 /* --------------------------------------------------------------
-   Small inline icons----------------------------------------------------------------*/
+   Small inline icons
+----------------------------------------------------------------*/
 function HangarMark() {
   return (
     <svg className="hangar-mark" width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
@@ -127,16 +117,12 @@ function HangarMark() {
     </svg>
   );
 }
+
 function CrateIcon({ size = 40, scanning = false }) {
   return (
     <span className={`crate ${scanning ? "is-scanning" : ""}`} style={{ width: size, height: size }} aria-hidden="true">
       <svg width="100%" height="100%" viewBox="0 0 40 40" fill="none">
-        <path
-          d="M20 4 L35 11 V29 L20 36 L5 29 V11 Z"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
+        <path d="M20 4 L35 11 V29 L20 36 L5 29 V11 Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
         <path d="M5 11 L20 18 L35 11" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
         <path d="M20 18 V36" stroke="currentColor" strokeWidth="2" />
       </svg>
@@ -144,13 +130,12 @@ function CrateIcon({ size = 40, scanning = false }) {
     </span>
   );
 }
-function Chip({ ok, children }) {
-  return <span className={`chip ${ok ? "chip-ok" : "chip-off"}`}>{children}</span>;
-}
+
 /* --------------------------------------------------------------
-   Main component----------------------------------------------------------------*/
+   Main component
+----------------------------------------------------------------*/
 export default function ApkUploader() {
-  const [phase, setPhase] = useState("idle"); // idle | processing | done | error
+  const [phase, setPhase] = useState("idle"); 
   const [logs, setLogs] = useState([]);
   const [errorMsg, setErrorMsg] = useState("");
   const [fileMeta, setFileMeta] = useState(null);
@@ -160,25 +145,20 @@ export default function ApkUploader() {
   const [published, setPublished] = useState(false);
   const [shareSlug, setShareSlug] = useState("");
   const [copied, setCopied] = useState(false);
-  const [barsReady, setBarsReady] = useState(false);
+  
   const inputRef = useRef(null);
   const logIdRef = useRef(0);
-  useEffect(() => {
-    if (phase === "done") {
-      const t = setTimeout(() => setBarsReady(true), 60);
-      return () => clearTimeout(t);
-    }
-    setBarsReady(false);
-    return undefined;
-  }, [phase]);
+
   const pushLog = useCallback((text) => {
     const id = ++logIdRef.current;
     setLogs((prev) => [...prev, { id, text, state: "pending", detail: "" }]);
     return id;
   }, []);
+
   const resolveLog = useCallback((id, state, detail) => {
     setLogs((prev) => prev.map((l) => (l.id === id ? { ...l, state, detail: detail || "" } : l)));
   }, []);
+
   const reset = useCallback(() => {
     setPhase("idle");
     setLogs([]);
@@ -188,120 +168,109 @@ export default function ApkUploader() {
     setPublished(false);
     setPublishing(false);
     setShareSlug("");
-    setCopied(false);
     if (inputRef.current) inputRef.current.value = "";
   }, []);
-  const processFile = useCallback(
-    async (file) => {
-      setPublished(false);
-      setShareSlug("");
-      setCopied(false);
-      if (!file.name.toLowerCase().endsWith(".apk")) {
-        setPhase("error");
-        setErrorMsg("Hangar only takes .apk files. Find your build and try again.");
-        return;
-      }
-      if (file.size > MAX_SIZE) {
-        setPhase("error");
-        setErrorMsg(`That build is ${formatBytes(file.size)} — Hangar caps at ${formatBytes(MAX_SIZE)} here.`);
-        return;
-      }
-      setPhase("processing");
-      setLogs([]);
-      setErrorMsg("");
-      setFileMeta({ name: file.name, size: file.size, lastModified: file.lastModified });
-      let id = pushLog("Reading container…");
-      await delay(280);
-      let buffer;
-      try {
-        buffer = await file.arrayBuffer();
-      } catch (e) {
-        resolveLog(id, "error", "could not read file");
-        setPhase("error");
-        setErrorMsg("Hangar couldn't read that file. It may have been moved or removed.");
-        return;
-      }
-      resolveLog(id, "done", formatBytes(buffer.byteLength));
-      id = pushLog("Checking the seal…");
-      await delay(340);
-      const parsed = parseApk(buffer);
-      if (!parsed.isZipMagic || !parsed.eocdFound) {
-        resolveLog(id, "error", "seal broken");
-        setPhase("error");
-        setErrorMsg("This file doesn't look like a real APK — the package seal is broken or missing.");
-        return;
-      }
-      resolveLog(id, "done", "intact ZIP container");
-      id = pushLog("Opening the manifest…");
-      await delay(380);
-      if (parsed.isZip64) {
-        resolveLog(
-  id,
-  signed ? "done" : "warn",
-  signed ? "v2/v3 block found" : "none found"
-);
-id = pushLog("Uploading APK to CyberRakshak server...");
-await delay(300);
-try {
-  const backendResult = await uploadToBackend(file);
-  resolveLog(id, "done", "scan completed");
-  setResult({
-    parsed,
-    info,
-    signed,
-    backend: backendResult,
-  });
-  setPhase("done");
-} catch (error) {
-  resolveLog(id, "error", "server error");
-  setPhase("error");
-  setErrorMsg("Failed to upload APK to backend.");
-  return;
-}
-        return;
-      }
-      resolveLog(id, "done", `${parsed.totalEntries} items catalogued`);
-      id = pushLog("Counting the cargo…");
-      await delay(320);
-      const info = analyzeEntries(parsed.entries || []);
-      resolveLog(id, "done", `${info.categories.length} categories sized`);
-      id = pushLog("Checking the signing block…");
-      await delay(300);
-      const signed = hasSigningBlock(buffer, parsed.cdOffset);
-      resolveLog(id, signed ? "done" : "warn", signed ? "v2/v3 block found" : "none found");
-      setResult({ parsed, info, signed });
-      setPhase("done");
-    },
-    [pushLog, resolveLog]
-  );
-  const onInputChange = (e) => {const uploadToBackend = async (file) => {
-  const formData = new FormData();
-  formData.append("file", file);
-  const response = await fetch(
-    "http://127.0.0.1:5000/api/scan",
-    {
+
+  // Centralized Upload Function
+  const uploadToBackend = async (file) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const response = await fetch("http://localhost:5000/api/scan", {
       method: "POST",
       body: formData,
+    });
+    if (!response.ok) throw new Error("Upload Failed");
+    return await response.json();
+  };
+
+  const processFile = useCallback(async (file) => {
+    setPublished(false);
+    setShareSlug("");
+    setCopied(false);
+
+    if (!file.name.toLowerCase().endsWith(".apk")) {
+      setPhase("error");
+      setErrorMsg("Hangar only takes .apk files. Find your build and try again.");
+      return;
     }
-  );
-  if (!response.ok) {
-    throw new Error("Upload Failed");
-  }
-  return await response.json();
-};
+    
+    setPhase("processing");
+    setLogs([]);
+    setErrorMsg("");
+    setFileMeta({ name: file.name, size: file.size, lastModified: file.lastModified });
+    
+    let id = pushLog("Reading container…");
+    await delay(280);
+    
+    let buffer;
+    try {
+      buffer = await file.arrayBuffer();
+    } catch (e) {
+      resolveLog(id, "error", "could not read file");
+      setPhase("error");
+      setErrorMsg("Hangar couldn't read that file.");
+      return;
+    }
+    resolveLog(id, "done", formatBytes(buffer.byteLength));
+    
+    id = pushLog("Checking the seal…");
+    await delay(340);
+    const parsed = parseApk(buffer);
+    if (!parsed.isZipMagic || !parsed.eocdFound) {
+      resolveLog(id, "error", "seal broken");
+      setPhase("error");
+      setErrorMsg("This file doesn't look like a real APK — the package seal is broken.");
+      return;
+    }
+    resolveLog(id, "done", "intact ZIP container");
+    
+    id = pushLog("Opening the manifest…");
+    await delay(380);
+    if (!parsed.isZip64) {
+      resolveLog(id, "done", `${parsed.totalEntries} items catalogued`);
+    } else {
+      resolveLog(id, "warn", "ZIP64 format detected");
+    }
+    
+    id = pushLog("Counting the cargo…");
+    await delay(320);
+    const info = analyzeEntries(parsed.entries || []);
+    resolveLog(id, "done", `${info.categories.length} categories sized`);
+    
+    id = pushLog("Checking the signing block…");
+    await delay(300);
+    const signed = hasSigningBlock(buffer, parsed.cdOffset);
+    resolveLog(id, signed ? "done" : "warn", signed ? "v2/v3 block found" : "none found");
+
+    // --- CYBERRAKSHAK BACKEND UPLOAD ---
+    id = pushLog("Uploading APK to CyberRakshak server...");
+    await delay(300);
+    try {
+      const backendResult = await uploadToBackend(file);
+      resolveLog(id, "done", "scan completed");
+      
+      setResult({ parsed, info, signed, backend: backendResult });
+      setPhase("done");
+    } catch (error) {
+      resolveLog(id, "error", "server error");
+      setPhase("error");
+      setErrorMsg("Failed to connect to the Python backend on port 5000.");
+    }
+  }, [pushLog, resolveLog]);
+
+  const onInputChange = (e) => {
     const file = e.target.files && e.target.files[0];
     if (file) processFile(file);
   };
+
   const onDrop = (e) => {
     e.preventDefault();
     setDragOver(false);
     const file = e.dataTransfer.files && e.dataTransfer.files[0];
     if (file) processFile(file);
   };
-  const onDragOver = (e) => {
-    e.preventDefault();
-    setDragOver(true);
-  };
+
+  const onDragOver = (e) => { e.preventDefault(); setDragOver(true); };
   const onDragLeave = () => setDragOver(false);
   const onKeyActivate = (e) => {
     if (e.key === "Enter" || e.key === " ") {
@@ -309,6 +278,7 @@ try {
       if (inputRef.current) inputRef.current.click();
     }
   };
+
   const clearForTesters = async () => {
     setPublishing(true);
     await delay(550);
@@ -316,17 +286,16 @@ try {
     setPublishing(false);
     setPublished(true);
   };
+
   const copyLink = async () => {
     const link = `https://hangar.app/i/${shareSlug}`;
-    try {
-      await navigator.clipboard.writeText(link);
-    } catch (e) {
-      // clipboard may be unavailable in this context — fail quietly
-    }
+    try { await navigator.clipboard.writeText(link); } catch (e) {}
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };
+
   const statusLabel = { idle: "awaiting cargo", processing: "inspecting", done: "cleared", error: "rejected" }[phase];
+
   return (
     <div className="hangar-app">
       <style>{CSS}</style>
@@ -335,46 +304,39 @@ try {
         <header className="hdr">
           <div className="wordmark">
             <HangarMark />
-            <span>Hangar</span>
+            <span>CyberRakshak</span>
           </div>
           <div className="hdr-status">
             <span className={`status-dot state-${phase}`} aria-hidden="true" />
             {statusLabel}
           </div>
         </header>
+
         <section className="hero">
-          <p className="eyebrow">internal distribution · not the Play Store</p>
+          <p className="eyebrow">Enterprise Security • Threat Intelligence</p>
           <h1 className="headline">
-            <span>Ship your</span>
+            <span>Analyze your</span>
             <span>build.</span>
           </h1>
           <p className="sub">
-            Drop a .apk and Hangar opens the manifest, counts the cargo, and checks the seal before it ships to your
-            testers.
+            Drop an .apk. We'll inspect the manifest locally, then send it to the Python AI engine for deep Static and Dynamic scoring.
           </p>
         </section>
+
         <section className="stage">
           {phase === "idle" ? (
             <div
               className={`dropzone ${dragOver ? "is-drag" : ""}`}
               role="button"
               tabIndex={0}
-              aria-label="Upload an APK file. Press Enter to browse, or drag and drop a file here."
               onClick={() => inputRef.current && inputRef.current.click()}
               onKeyDown={onKeyActivate}
               onDrop={onDrop}
               onDragOver={onDragOver}
               onDragLeave={onDragLeave}
             >
-              <input
-                ref={inputRef}
-                type="file"
-                accept=".apk"
-                tabIndex={-1}
-                className="visually-hidden"
-                onChange={onInputChange}
-              />
-              <svg className="dropzone-frame" viewBox="0 0 400 220" preserveAspectRatio="none" aria-hidden="true">
+              <input ref={inputRef} type="file" accept=".apk" className="visually-hidden" onChange={onInputChange} />
+              <svg className="dropzone-frame" viewBox="0 0 400 220" preserveAspectRatio="none">
                 <rect x="3" y="3" width="394" height="214" rx="14" vectorEffect="non-scaling-stroke" />
               </svg>
               <div className="dropzone-content">
@@ -393,25 +355,23 @@ try {
                   {fileMeta ? ` · ${new Date(fileMeta.lastModified).toLocaleDateString()}` : ""}
                 </span>
               </div>
-              <button type="button" className="btn-ghost" onClick={reset}>
-                Drop another build
-              </button>
+              <button type="button" className="btn-ghost" onClick={reset}>Drop another build</button>
             </div>
           )}
+
           {phase !== "idle" && (
             <div className="console">
               <div className="console-head">
-                <span className="dot" />
-                inspection log
+                <span className="dot" /> inspection log
               </div>
-              <ul className="console-list" aria-live="polite">
+              <ul className="console-list">
                 {logs.map((l) => (
                   <li key={l.id} className={`console-line state-${l.state}`}>
                     <span className="line-icon">
                       {l.state === "pending" && <span className="spinner" />}
-                      {l.state === "done" && "3"}
+                      {l.state === "done" && "✓"}
                       {l.state === "warn" && "!"}
-                      {l.state === "error" && "5"}
+                      {l.state === "error" && "✗"}
                     </span>
                     <span className="line-text">{l.text}</span>
                     {l.detail && <span className="line-detail">{l.detail}</span>}
@@ -421,53 +381,41 @@ try {
               {phase === "error" && <p className="error-msg">{errorMsg}</p>}
             </div>
           )}
+
           {phase === "done" && (
             <div className="results">
               {result?.backend && (
-  <div className="panel" style={{ marginTop: "15px" }}>
-    <p className="card-eyebrow">CyberRakshak Scan</p>
-    <div className="kv-row">
-      <dt>Filename</dt>
-      <dd>{result.backend.filename}</dd>
-    </div>
-    <div className="kv-row">
-      <dt>Static Score</dt>
-      <dd>{result.backend.static_score}</dd>
-    </div>
-    <div className="kv-row">
-      <dt>Dynamic Score</dt>
-      <dd>{result.backend.dynamic_score}</dd>
-    </div>
-  </div>
-)}
-              <div className="publish-row">
-                {!published ? (
-                  <button type="button" className="btn-primary" disabled={publishing} onClick={clearForTesters}>
-                    {publishing ? "Clearing…" : "Clear for testers"}
-                  </button>
-                ) : (
-                  <div className="share">
-                    <span className="share-badge">Cleared</span>
-                    <code className="share-link">hangar.app/i/{shareSlug}</code>
-                    <button type="button" className="btn-ghost" onClick={copyLink}>
-                      {copied ? "Copied" : "Copy link"}
-                    </button>
+                <div className="panel" style={{ marginTop: "15px" }}>
+                  <p className="card-eyebrow">CyberRakshak AI Scan Results</p>
+                  <div className="kv-row">
+                    <dt>Filename</dt>
+                    <dd>{result.backend.filename}</dd>
                   </div>
-                )}
-              </div>
+                  <div className="kv-row">
+                    <dt>Static Score (Brain 1)</dt>
+                    <dd className={result.backend.static_score > 50 ? "error-msg" : "ok"}>
+                      {result.backend.static_score}%
+                    </dd>
+                  </div>
+                  <div className="kv-row">
+                    <dt>Dynamic Score (Brain 2)</dt>
+                    <dd className={result.backend.dynamic_score > 50 ? "error-msg" : "ok"}>
+                      {result.backend.dynamic_score}%
+                    </dd>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
-        <footer className="ftr">
-          Hangar inspects every build locally in your browser — nothing leaves this tab until you clear it for
-          testers.
-        </footer>
       </div>
     </div>
   );
 }
+
 /* --------------------------------------------------------------
-   Styles----------------------------------------------------------------*/
+   Styles
+----------------------------------------------------------------*/
 const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
 .hangar-app {
@@ -484,12 +432,6 @@ const CSS = `
   --amber-dim: #b9822e;
   --teal: #4fd1ae;
   --danger: #ff6b6b;
-  --c-dex: #f2a93b;
-  --c-native: #6c8cff;
-  --c-res: #4fd1ae;
-  --c-assets: #b98eff;
-  --c-meta: #ff8fa3;
-  --c-other: #43507a;
   position: relative;
   min-height: 100vh;
   background: var(--bg);
@@ -523,7 +465,6 @@ const CSS = `
   align-items: center;
   justify-content: space-between;
   margin-bottom: 56px;
-  animation: fadeSlideUp 0.6s ease both;
 }
 .wordmark {
   display: flex;
@@ -532,13 +473,9 @@ const CSS = `
   font-family: 'Space Grotesk', sans-serif;
   font-weight: 600;
   font-size: 18px;
-  letter-spacing: 0.02em;
   color: var(--text);
 }
 .hangar-mark { color: var(--amber); flex-shrink: 0; }
-.hangar-mark .door { transition: transform 0.3s ease; transform-origin: center; }
-.wordmark:hover .door-left { transform: translateX(-2px); }
-.wordmark:hover .door-right { transform: translateX(2px); }
 .hdr-status {
   display: flex;
   align-items: center;
@@ -551,9 +488,7 @@ const CSS = `
 .status-dot {
   width: 7px; height: 7px; border-radius: 50%;
   background: var(--text-faint);
-  box-shadow: 0 0 0 0 transparent;
 }
-.status-dot.state-idle { background: var(--text-faint); }
 .status-dot.state-processing { background: var(--amber); animation: pulseDot 1s ease-in-out infinite; }
 .status-dot.state-done { background: var(--teal); }
 .status-dot.state-error { background: var(--danger); }
@@ -568,7 +503,6 @@ const CSS = `
   color: var(--amber);
   letter-spacing: 0.04em;
   margin: 0 0 14px;
-  animation: fadeSlideUp 0.6s ease 0.08s both;
 }
 .headline {
   font-family: 'Space Grotesk', sans-serif;
@@ -580,21 +514,8 @@ const CSS = `
   display: flex;
   flex-direction: column;
 }
-.headline span:nth-child(1) { animation: fadeSlideUp 0.6s ease 0.16s both; }
-.headline span:nth-child(2) { animation: fadeSlideUp 0.6s ease 0.26s both; color: var(--amber); }
-.sub {
-  font-size: 16px;
-  line-height: 1.6;
-  color: var(--text-dim);
-  max-width: 480px;
-  margin: 0;
-  animation: fadeSlideUp 0.6s ease 0.36s both;
-}
-.stage { animation: fadeSlideUp 0.6s ease 0.46s both; }
-@keyframes fadeSlideUp {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
+.headline span:nth-child(2) { color: var(--amber); }
+.sub { font-size: 16px; line-height: 1.6; color: var(--text-dim); max-width: 480px; margin: 0; }
 /* Dropzone */
 .dropzone {
   position: relative;
@@ -607,149 +528,43 @@ const CSS = `
   background: var(--panel);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
-.dropzone:hover, .dropzone:focus-visible { transform: scale(1.005); }
-.dropzone:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; }
-.dropzone.is-drag {
-  box-shadow: 0 0 0 1px rgba(242,169,59,0.4), 0 0 40px rgba(242,169,59,0.12);
-}
-.dropzone-frame {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  fill: none;
-}
+.dropzone:hover { transform: scale(1.005); }
+.dropzone.is-drag { box-shadow: 0 0 0 1px rgba(242,169,59,0.4), 0 0 40px rgba(242,169,59,0.12); }
+.dropzone-frame { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; }
 .dropzone-frame rect {
-  stroke: var(--border-strong);
-  stroke-width: 1.5;
-  stroke-dasharray: 6 6;
-  stroke-dashoffset: 1216;
-  animation: drawFrame 1s ease forwards;
+  stroke: var(--border-strong); stroke-width: 1.5; stroke-dasharray: 6 6;
 }
 .dropzone.is-drag .dropzone-frame rect { stroke: var(--amber); }
-@keyframes drawFrame {
-  from { stroke-dashoffset: 1216; }
-  to { stroke-dashoffset: 0; }
-}
-.dropzone-content {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  color: var(--text-dim);
-}
+.dropzone-content { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--text-dim); }
 .dropzone-content .crate { color: var(--amber); }
-.dz-title {
-  font-size: 16px;
-  color: var(--text);
-  margin: 4px 0 0;
-  font-weight: 500;
-}
-.dz-sub {
-  font-size: 13px;
-  color: var(--text-faint);
-  margin: 0;
-}
-.visually-hidden {
-  position: absolute;
-  width: 1px; height: 1px;
-  padding: 0; margin: -1px;
-  overflow: hidden;
-  clip: rect(0,0,0,0);
-  white-space: nowrap;
-  border: 0;
-}
+.dz-title { font-size: 16px; color: var(--text); margin: 4px 0 0; font-weight: 500; }
+.dz-sub { font-size: 13px; color: var(--text-faint); margin: 0; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
 /* File bar */
-.filebar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px 18px;
-  background: var(--panel);
-  border-radius: 12px;
-  border: 1px solid var(--border);
-}
+.filebar { display: flex; align-items: center; gap: 14px; padding: 16px 18px; background: var(--panel); border-radius: 12px; border: 1px solid var(--border); }
 .filebar .crate { color: var(--amber); flex-shrink: 0; }
 .filebar-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.filebar-name {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 13px;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.filebar-name { font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filebar-meta { font-size: 12px; color: var(--text-faint); }
 .crate { position: relative; display: inline-flex; overflow: hidden; border-radius: 4px; }
 .crate.is-scanning .scan-sweep {
-  position: absolute;
-  left: 0; right: 0; height: 40%;
+  position: absolute; left: 0; right: 0; height: 40%;
   background: linear-gradient(to bottom, transparent, rgba(242,169,59,0.55), transparent);
   animation: sweep 1.1s ease-in-out infinite;
 }
-@keyframes sweep {
-  0% { top: -40%; }
-  100% { top: 100%; }
-}
+@keyframes sweep { 0% { top: -40%; } 100% { top: 100%; } }
 /* Buttons */
-.btn-ghost, .btn-primary {
-  font-family: 'IBM Plex Sans', sans-serif;
-  font-size: 13px;
-  font-weight: 500;
-  border-radius: 8px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-}
 .btn-ghost {
-  background: transparent;
-  border: 1px solid var(--border-strong);
-  color: var(--text-dim);
-  padding: 9px 14px;
+  font-family: 'IBM Plex Sans', sans-serif; font-size: 13px; font-weight: 500; border-radius: 8px; cursor: pointer;
+  background: transparent; border: 1px solid var(--border-strong); color: var(--text-dim); padding: 9px 14px;
 }
 .btn-ghost:hover { color: var(--text); border-color: var(--text-dim); }
-.btn-ghost:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
-.btn-primary {
-  background: var(--amber);
-  border: none;
-  color: #16130a;
-  padding: 12px 20px;
-  font-weight: 600;
-}
-.btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(242,169,59,0.25); }
-.btn-primary:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
-.btn-primary:disabled { opacity: 0.6; cursor: default; }
 /* Console */
-.console {
-  margin-top: 18px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 16px 18px 14px;
-  animation: fadeSlideUp 0.4s ease both;
-}
-.console-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-  margin-bottom: 10px;
-}
+.console { margin-top: 18px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px 14px; }
+.console-head { display: flex; align-items: center; gap: 8px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; text-transform: uppercase; color: var(--text-faint); margin-bottom: 10px; }
 .console-head .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); }
 .console-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
-.console-line {
-  display: flex;
-  align-items: baseline;
-  gap: 9px;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 13px;
-  animation: fadeSlideUp 0.35s ease both;
-}
+.console-line { display: flex; align-items: baseline; gap: 9px; font-family: 'IBM Plex Mono', monospace; font-size: 13px; }
 .line-icon { width: 14px; flex-shrink: 0; text-align: center; color: var(--text-faint); }
 .console-line.state-done .line-icon { color: var(--teal); }
 .console-line.state-warn .line-icon { color: var(--amber); }
@@ -758,114 +573,15 @@ const CSS = `
 .console-line.state-done .line-text, .console-line.state-warn .line-text { color: var(--text); }
 .line-detail { color: var(--text-faint); font-size: 12px; }
 .line-detail::before { content: "— "; }
-.spinner {
-  display: inline-block;
-  width: 9px; height: 9px;
-  border-radius: 50%;
-  border: 1.5px solid var(--border-strong);
-  border-top-color: var(--amber);
-  animation: spin 0.7s linear infinite;
-}
+.spinner { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--border-strong); border-top-color: var(--amber); animation: spin 0.7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.error-msg {
-  margin: 12px 0 0;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  font-size: 13px;
-  color: var(--danger);
-}
+.error-msg { color: var(--danger); }
 /* Results */
-.results { margin-top: 18px; animation: fadeSlideUp 0.4s ease both; }
-.results-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-}
-.panel {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 18px;
-}
-.card-eyebrow {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-faint);
-  margin: 0 0 14px;
-}
-.kv { margin: 0 0 14px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+.card-eyebrow { font-family: 'IBM Plex Mono', monospace; font-size: 11px; text-transform: uppercase; color: var(--text-faint); margin: 0 0 14px; }
 .kv-row { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
 .kv-row:last-child { border-bottom: none; }
 .kv-row dt { color: var(--text-faint); font-family: 'IBM Plex Mono', monospace; }
-.kv-row dd { margin: 0; font-family: 'IBM Plex Mono', monospace; color: var(--text); }
-.kv-row dd.ok { color: var(--teal); }
-.kv-row dd.warn-text { color: var(--amber); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-}
-.chip-ok { color: var(--teal); border-color: rgba(79,209,174,0.35); background: rgba(79,209,174,0.07); }
-.chip-off { color: var(--text-faint); }
-.bar {
-  display: flex;
-  height: 10px;
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--panel-raised);
-  margin-bottom: 14px;
-}
-.bar-seg { height: 100%; transition: width 0.7s cubic-bezier(0.2,0.7,0.2,1); }
-.legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
-.legend li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-dim); }
-.legend .swatch { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
-.legend-pct { margin-left: auto; font-family: 'IBM Plex Mono', monospace; color: var(--text-faint); }
-.muted { color: var(--text-faint); font-size: 13px; }
-.publish-row { margin-top: 16px; display: flex; }
-.share { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.share-badge {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--teal);
-  border: 1px solid rgba(79,209,174,0.35);
-  background: rgba(79,209,174,0.08);
-  padding: 5px 10px;
-  border-radius: 999px;
-}
-.share-link {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 13px;
-  color: var(--text);
-  background: var(--panel-raised);
-  border: 1px solid var(--border);
-  padding: 7px 12px;
-  border-radius: 8px;
-}
-.ftr {
-  margin-top: 48px;
-  font-size: 12px;
-  color: var(--text-faint);
-  line-height: 1.6;
-  max-width: 460px;
-}
-@media (max-width: 640px) {
-  .headline { font-size: 38px; }
-  .results-grid { grid-template-columns: 1fr; }
-  .hdr { margin-bottom: 40px; }
-  .hero { margin-bottom: 28px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hangar-app *, .hangar-app *::before, .hangar-app *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-  }
-}
-` ;
+.kv-row dd { margin: 0; font-family: 'IBM Plex Mono', monospace; font-weight: bold; }
+.ok { color: var(--teal) !important; }
+`;
