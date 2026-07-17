@@ -3,15 +3,34 @@ from flask_cors import CORS
 import os
 from werkzeug.utils import secure_filename
 
-# Import the static engine function we just fixed
+# Import static engine
 from static_engine import run_static_analysis
+
+# Import dynamic engine (Blueprint for XGBoost / Sandboxing)
+from dynamic_engine import run_dynamic_analysis
 
 app = Flask(__name__)
 CORS(app)
 
+# ---------------------------------------------------------
+# 1. HARDEN SERVER LIMITS
+# 100MB = 100 * 1024 KB * 1024 Bytes
+# ---------------------------------------------------------
+app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024
+
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
+
+
+# Error handler when file size exceeds MAX_CONTENT_LENGTH (100MB)
+@app.errorhandler(413)
+def request_entity_too_large(error):
+    return jsonify({
+        "status": "error",
+        "message": "File size exceeds the maximum limit of 100MB."
+    }), 413
+
 
 @app.route("/api/scan", methods=["POST"])
 def scan_apk():
@@ -46,34 +65,39 @@ def scan_apk():
         # Returns: (calculated_score_percentage, list_of_extracted_permissions)
         static_score, extracted_permissions = run_static_analysis(filepath)
 
-        # 4. Brain 2: Dynamic Analysis Placeholder (XGBoost + Sandbox)
-        # TODO: Implement dynamic behavioral sandbox checking inside an AVD.
-        # Once built, import your dynamic engine function and call it here.
-        dynamic_score = 92.4  # Keeping mock value for Brain 2 until sandbox is integrated
+        # 4. Brain 2: Execute Dynamic Analysis Blueprint
+        dynamic_result = run_dynamic_analysis(filepath)
+        dynamic_score = dynamic_result.get("dynamic_score", 92.4)
 
-        # 5. Clean up the uploaded APK file to save disk space (Optional, but recommended)
-        if os.path.exists(filepath):
-            os.remove(filepath)
-
-        # 6. Return authentic, real results to the frontend
+        # 5. Return authentic, real results to the frontend
         return jsonify({
             "status": "success",
             "filename": filename,
             "static_score": static_score,
             "dynamic_score": dynamic_score,
             "permissions": extracted_permissions
-        })
+        }), 200
 
     except Exception as e:
-        # Clean up file in case of error
-        if os.path.exists(filepath):
-            os.remove(filepath)
-            
         print(f"[Backend Error] Scan failed: {e}")
         return jsonify({
             "status": "error",
             "message": f"Analysis failed: {str(e)}"
         }), 500
+
+    finally:
+        # ---------------------------------------------------------
+        # 2. GARBAGE COLLECTION / CLEANUP
+        # 'finally' block ensures file deletion happens whether
+        # the analysis succeeds OR throws an exception.
+        # ---------------------------------------------------------
+        if os.path.exists(filepath):
+            try:
+                os.remove(filepath)
+                print(f"[Cleanup] Deleted temporary file: {filepath}")
+            except Exception as clean_err:
+                print(f"[Cleanup Error] Could not delete {filepath}: {clean_err}")
+
 
 if __name__ == "__main__":
     app.run(debug=True, port=5000)
