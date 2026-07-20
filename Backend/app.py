@@ -14,9 +14,9 @@ CORS(app)
 
 # ---------------------------------------------------------
 # 1. HARDEN SERVER LIMITS
-# 100MB = 100 * 1024 KB * 1024 Bytes
+# 300MB = 300 * 1024 KB * 1024 Bytes
 # ---------------------------------------------------------
-app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 300 * 1024 * 1024
 
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
