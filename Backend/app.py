@@ -1,6 +1,8 @@
+import os
+import time
+import subprocess
 from flask import Flask, request, jsonify
 from flask_cors import CORS
-import os
 from werkzeug.utils import secure_filename
 
 # Import static engine
@@ -13,6 +15,30 @@ app = Flask(__name__)
 CORS(app)
 
 # ---------------------------------------------------------
+# SANDBOX LIFECYCLE MANAGEMENT (Auto-Boot)
+# ---------------------------------------------------------
+EMULATOR_PATH = r"D:\Android\SDK\emulator\emulator.exe"
+AVD_NAME = "Pixel_10"
+
+def boot_sandbox():
+    print(f"\n[System] Initiating CyberRakshak Sandbox...")
+    print(f"[System] Booting {AVD_NAME} in headless mode...")
+    try:
+        # Popen runs the emulator in the background so Flask can still start!
+        subprocess.Popen([
+            EMULATOR_PATH, 
+            "-avd", AVD_NAME, 
+            "-no-window", 
+            "-no-audio"
+        ])
+        print("[System] Emulator booting. Giving Android 30 seconds to warm up...")
+        # We pause Flask for 30 seconds to ensure the virtual phone is fully turned on 
+        time.sleep(30)
+        print("[System] Sandbox is WARM and READY for detonation.\n")
+    except Exception as e:
+        print(f"[System Error] Failed to boot emulator: {e}")
+
+# ---------------------------------------------------------
 # 1. HARDEN SERVER LIMITS
 # 300MB = 300 * 1024 KB * 1024 Bytes
 # ---------------------------------------------------------
@@ -22,15 +48,13 @@ UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 
-
-# Error handler when file size exceeds MAX_CONTENT_LENGTH (100MB)
+# Error handler when file size exceeds MAX_CONTENT_LENGTH (300MB)
 @app.errorhandler(413)
 def request_entity_too_large(error):
     return jsonify({
         "status": "error",
-        "message": "File size exceeds the maximum limit of 100MB."
+        "message": "File size exceeds the maximum limit of 300MB."
     }), 413
-
 
 @app.route("/api/scan", methods=["POST"])
 def scan_apk():
@@ -98,6 +122,10 @@ def scan_apk():
             except Exception as clean_err:
                 print(f"[Cleanup Error] Could not delete {filepath}: {clean_err}")
 
-
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    # 1. Boot the emulator automatically!
+    boot_sandbox()
+    
+    # 2. Run the server on port 5000
+    # IMPORTANT: use_reloader=False prevents Flask from booting 2 emulators by accident!
+    app.run(debug=True, port=5000, use_reloader=False)

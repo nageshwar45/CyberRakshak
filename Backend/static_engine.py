@@ -50,6 +50,10 @@ def extract_permissions(apk_path):
         # Load the APK without fully decompiling the heavy java code
         apk_obj = APK(apk_path)
         permissions = apk_obj.get_permissions()
+        
+        # Extra safety check: ensure Androguard didn't silently return None
+        permissions = permissions or []
+        
         print(f"[Brain 1] Found {len(permissions)} permissions.")
         return permissions
     except Exception as e:
@@ -61,6 +65,9 @@ def vectorize_and_pad(extracted_permissions):
     Dimensionality Padding: Matches extracted permissions to the model's exact shape.
     Converts to a 2D Pandas DataFrame to suppress scikit-learn feature name warnings.
     """
+    # 100% Bulletproof Fallback: If None is passed, convert it to an empty list
+    extracted_permissions = extracted_permissions or []
+    
     # Create an array of zeros matching the exact size of our training data
     feature_vector = np.zeros(len(DREBIN_FEATURE_COLUMNS))
     

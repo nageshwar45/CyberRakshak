@@ -484,7 +484,7 @@ const CSS = `
     linear-gradient(var(--grid-line) 1px, transparent 1px),
     linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
   background-size: 40px 40px;
-  animation: driftGrid 70s linear infinite;
+  animation: driftGrid 25s linear infinite;
   pointer-events: none;
 }
 @keyframes driftGrid {
