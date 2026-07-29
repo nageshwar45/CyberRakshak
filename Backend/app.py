@@ -12,13 +12,14 @@ from static_engine import run_static_analysis
 from dynamic_engine import run_dynamic_analysis
 
 app = Flask(__name__)
-CORS(app)
+# Change this to allow all origins during testing
+CORS(app, resources={r"/api/*": {"origins": "*"}})
 
 # ---------------------------------------------------------
 # SANDBOX LIFECYCLE MANAGEMENT (Auto-Boot)
 # ---------------------------------------------------------
 EMULATOR_PATH = r"D:\Android\SDK\emulator\emulator.exe"
-AVD_NAME = "Pixel_10"
+AVD_NAME = "Pixel_5"
 
 def boot_sandbox():
     print(f"\n[System] Initiating CyberRakshak Sandbox...")
@@ -98,7 +99,7 @@ def scan_apk():
             "status": "success",
             "filename": filename,
             "static_score": static_score,
-            "dynamic_score": dynamic_score,
+            "dynamic_score": round(dynamic_score,2),
             "permissions": extracted_permissions
         }), 200
 

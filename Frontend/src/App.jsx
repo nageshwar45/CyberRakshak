@@ -204,31 +204,22 @@ export default function ApkUploader() {
     const formData = new FormData();
     formData.append("file", file);
     
-    // Simulate backend delay for demonstration purposes if backend is down
-    // In production, this hits your actual Flask API.
     try {
       const response = await fetch("http://localhost:5000/api/scan", {
         method: "POST",
         body: formData,
       });
-      if (!response.ok) throw new Error("Upload Failed");
+      
+      if (!response.ok) {
+        // This will capture specific server errors (like 500 or 405)
+        const errText = await response.text();
+        throw new Error(`Server Error ${response.status}: ${errText}`);
+      }
+      
       return await response.json();
     } catch (e) {
-      console.warn("Backend not reachable. Returning mock CyberRakshak data for UI testing.");
-      await delay(2000);
-      return {
-        filename: file.name,
-        static_score: 87.5,
-        dynamic_score: 92.4, // Day 3 Dummy score from dynamic_engine.py
-        threat_level: "High Risk",
-        permissions: [
-          "android.permission.READ_SMS",
-          "android.permission.CAMERA",
-          "android.permission.INTERNET",
-          "android.permission.RECEIVE_BOOT_COMPLETED",
-          "android.permission.READ_CONTACTS"
-        ]
-      };
+      console.error("Fetch Error:", e);
+      throw e; // Force the app to crash into the "error" phase so you can see it!
     }
   };
 
@@ -419,7 +410,7 @@ export default function ApkUploader() {
                 }}>
                   <span className="verdict-label">Verdict</span>
                   <span className="verdict-value">
-                    {(result.backend.dynamic_score * 0.6 + result.backend.static_score * 0.4) >= 50 ? "MALICIOUS" : "BENIGN"}
+                    {(result.backend.dynamic_score * 0.6 + result.backend.static_score * 0.4) >= 50 ? "MALICIOUS" : "SAFE"}
                   </span>
                 </div>
               </div>

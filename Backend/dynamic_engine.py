@@ -19,7 +19,7 @@ from androguard.core.apk import APK
 # Point Python directly to where you installed Android Studio
 ADB_PATH = r"D:\Android\SDK\platform-tools\adb.exe"
 EMULATOR_PATH = r"D:\Android\SDK\emulator\emulator.exe"
-AVD_NAME = "Pixel_10" # Fixed to match app.py!
+AVD_NAME = "Pixel_5" # Fixed to match app.py!
 
 # Path to Nageshwar's XGBoost model & Features
 MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'models', 'brain2_xgb.json')
@@ -141,7 +141,7 @@ def run_dynamic_analysis(apk_path: str) -> dict:
         # 2. Install the APK (Timeout prevents infinite hang if APK is corrupted)
         print(f"[Sandbox] Installing {package_name}...")
         install_result = subprocess.run(
-            [ADB_PATH, "install", apk_path], 
+            [ADB_PATH, "install", "-t", apk_path], 
             capture_output=True, 
             text=True,
             encoding="utf-8", 
@@ -153,16 +153,19 @@ def run_dynamic_analysis(apk_path: str) -> dict:
 
         # 3. Trigger the Payload (Monkey Tool)
         print(f"[Sandbox] Detonating payload with 500 simulated events...")
-        subprocess.run(
-            [ADB_PATH, "shell", "monkey", "-p", package_name, 
-             "--ignore-crashes", "--ignore-timeouts", "--ignore-security-exceptions", 
-             "-v", "500"], 
-            capture_output=True, 
-            text=True, 
-            encoding="utf-8", 
-            errors="ignore",
-            timeout=120 # Gives malware 2 minutes to act
-        )
+        try:
+            subprocess.run(
+                [ADB_PATH, "shell", "monkey", "-p", package_name, 
+                 "--ignore-crashes", "--ignore-timeouts", "--ignore-security-exceptions", 
+                 "-v", "500"], 
+                capture_output=True, 
+                text=True, 
+                encoding="utf-8", 
+                errors="ignore",
+                timeout=60 # Reduced to 60 seconds so you don't wait forever
+            )
+        except subprocess.TimeoutExpired:
+            print("[Sandbox] Monkey detonation hit the time limit (this is normal). Proceeding to logs...")
         
         # --- NEW ARCHITECTURE: PID FILTERING ---
         # Find the specific Process ID of the malware so we don't scan the whole Android OS!
