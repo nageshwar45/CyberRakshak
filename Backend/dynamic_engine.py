@@ -1,14 +1,13 @@
 """
-Dynamic Analysis Engine Module (Bulletproof Edition)
-Role: Automate the ADB Sandbox, execute Scorched Earth teardown, parse Logcat, 
-      run XGBoost Inference, and autonomously self-heal if the emulator crashes.
+Dynamic Analysis Engine Module (Kernel-Level Edition)
+Role: Automate the ADB Sandbox, execute Scorched Earth teardown, capture low-level 
+    Linux syscalls using `strace`, and run XGBoost Inference.
 """
 
 import os
 import subprocess
 import time
-import re
-import numpy as np
+import pandas as pd
 import xgboost as xgb
 import joblib
 from androguard.core.apk import APK
@@ -16,73 +15,38 @@ from androguard.core.apk import APK
 # ==========================================
 # 1. SYSTEM PATHS & CONFIGURATION
 # ==========================================
-# Point Python directly to where you installed Android Studio
-ADB_PATH = r"D:\Android\SDK\platform-tools\adb.exe"
-EMULATOR_PATH = r"D:\Android\SDK\emulator\emulator.exe"
-AVD_NAME = "Pixel_5" # Fixed to match app.py!
+ADB_PATH = r"D:\Android\SDK\platform-tools\adb.exe" # Assuming ADB is in system PATH, or provide full path
 
-# Path to Nageshwar's XGBoost model & Features
-MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'models', 'brain2_xgb.json')
-FEATURES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'models', 'cicmaldroid_feature_columns.joblib')
-
-# Expanded MVP Hardcoded APIs (Creates a highly accurate heuristic fallback)
-SENSITIVE_APIS = [
-    "android.telephony.SmsManager",
-    "android.hardware.Camera",
-    "android.location.LocationManager",
-    "android.media.MediaRecorder",
-    "java.net.HttpURLConnection",
-    "android.content.pm.PackageManager",
-    "android.telephony.TelephonyManager",
-    "javax.crypto.Cipher",
-    "android.util.Base64",
-    "Runtime.exec"
-]
+# Dynamic paths for the newly trained Brain 2 Champion Models
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODELS_DIR = os.path.join(BASE_DIR, 'models')
+MODEL_PATH = os.path.join(MODELS_DIR, 'brain2_xgb_champion.json')
+FEATURES_PATH = os.path.join(MODELS_DIR, 'kronodroid_feature_columns.joblib')
 
 # ==========================================
 # 2. AUTONOMOUS SELF-HEALING LOGIC
 # ==========================================
 def ensure_emulator_alive():
-    """
-    Bulletproof Health Check: 
-    If the malware crashed the emulator on the previous run, this function detects it,
-    kills the frozen processes, and boots a fresh sandbox automatically.
-    """
     print("\n[System] Verifying Sandbox integrity before detonation...")
     try:
-        # Check if adb sees the device
+        # Elevate to root so we have permissions to attach strace to processes
+        subprocess.run([ADB_PATH, "root"], capture_output=True, check=False)
         result = subprocess.run([ADB_PATH, "devices"], capture_output=True, text=True, timeout=10)
         
-        if "emulator-5554\tdevice" not in result.stdout:
-            print("[System Warning] Emulator is offline, frozen, or crashed! Initiating Emergency Reboot...")
+        if "emulator-" not in result.stdout:
+            print("[System Warning] Emulator is offline! Please start it via app.py or manually.")
+            return False
             
-            # 1. Kill broken ADB server and any frozen emulators
-            subprocess.run([ADB_PATH, "kill-server"], capture_output=True, check=False)
-            subprocess.run("taskkill /F /IM emulator.exe", shell=True, capture_output=True, check=False)
-            time.sleep(2)
-            
-            # 2. Boot a fresh emulator in the background
-            print(f"[System] Booting fresh instance of {AVD_NAME}...")
-            subprocess.Popen([EMULATOR_PATH, "-avd", AVD_NAME, "-no-window", "-no-audio"])
-            
-            # 3. Wait for Android OS to warm up
-            print("[System] Waiting 45 seconds for Android OS to load...")
-            time.sleep(45)
-            
-            # 4. Force ADB to wait until the device is officially ready to accept commands
-            subprocess.run([ADB_PATH, "wait-for-device"], timeout=30)
-            print("[System] Sandbox revived and fully operational!")
-        else:
-            print("[System] Sandbox is online and healthy.")
-            
+        subprocess.run([ADB_PATH, "shell", "setenforce", "0"], capture_output=True, check=False)
+        return True
     except Exception as e:
         print(f"[System Error] Health check failed: {e}")
+        return False
 
 # ==========================================
 # 3. CORE HELPER FUNCTIONS
 # ==========================================
 def get_package_name(apk_path):
-    """Uses Androguard to find the app's package name (e.g., com.whatsapp)."""
     try:
         apk = APK(apk_path)
         return apk.get_package()
@@ -90,38 +54,38 @@ def get_package_name(apk_path):
         print(f"[Sandbox Error] Could not extract package name: {e}")
         return None
 
-def parse_logcat(logcat_text, api_list):
-    """Scans the raw logcat text and counts the frequency of API calls."""
-    # --- DAY 4: LOGCAT SANITIZER (NOISE REDUCTION) ---
-    # Strip out lines generated by safe Android UI/Graphics libraries 
-    # to prevent safe internal IPC 'sends' from looking like malware network 'sends'.
-    safe_noise_tags = ["OpenGL", "Choreographer", "ViewRootImpl", "InputMethodManager", "mali", "hwui"]
+def parse_strace_output(strace_text, target_syscalls):
+    """
+    Scans the raw output table from `strace -c` and extracts exact call frequencies.
+    """
+    frequencies = {syscall: 0 for syscall in target_syscalls}
     
-    clean_logs = []
-    for line in logcat_text.split('\n'):
-        if not any(safe_tag.lower() in line.lower() for safe_tag in safe_noise_tags):
-            clean_logs.append(line)
-            
-    sanitized_text = '\n'.join(clean_logs)
+    for line in strace_text.split('\n'):
+        parts = line.strip().split()
+        if len(parts) >= 4:
+            syscall_name = parts[-1]
+            if syscall_name in target_syscalls:
+                try:
+                    calls_str = parts[-2] if len(parts) == 5 else parts[-3]
+                    if not calls_str.isdigit() and len(parts) >= 6:
+                        calls_str = parts[-4]
+                        
+                    if calls_str.isdigit():
+                        frequencies[syscall_name] += int(calls_str)
+                except Exception:
+                    continue
+                    
+    total_extracted = sum(frequencies.values())
+    print(f"[Brain 2] Extracted {total_extracted} total target syscalls.")
     
-    frequencies = {}
-    for api in api_list:
-        # Use \b (Word Boundaries) to ensure we only match exact words on SANITIZED text
-        pattern = r'\b' + re.escape(api) + r'\b'
-        count = len(re.findall(pattern, sanitized_text, re.IGNORECASE))
+    print(f"\n[Sandbox Debug] RAW STRACE OS OUTPUT:\n{strace_text.strip()}\n")
         
-        # Apply a logarithmic dampener to generic system calls to prevent runaway false positives
-        if count > 0 and len(api) <= 6: # Generic words like 'send', 'read', 'bind'
-            count = int(np.log1p(count) * 2) # e.g., 100 becomes ~9, 2700 becomes ~15
-
-        frequencies[api] = count
-    
-    print(f"[Sandbox] Parsed {len(frequencies)} API features from sanitized telemetry.")
     return frequencies
 
+# ==========================================
+# 4. MAIN DETONATION PIPELINE
+# ==========================================
 def run_dynamic_analysis(apk_path: str) -> dict:
-    """Main Orchestration function for the Dynamic Sandbox."""
-    
     if not os.path.exists(apk_path):
         return {"status": "error", "dynamic_score": 0.0, "message": "File not found"}
 
@@ -129,137 +93,96 @@ def run_dynamic_analysis(apk_path: str) -> dict:
     if not package_name:
         return {"status": "error", "dynamic_score": 0.0, "message": "Invalid APK package"}
 
-    # --- CRITICAL: Ensure Sandbox is Alive Before Starting ---
     ensure_emulator_alive()
-
     print(f"\n[Sandbox] === STARTING DYNAMIC DETONATION: {package_name} ===")
     
     try:
-        # 1. Clear old logs just in case (with strict timeout)
-        subprocess.run([ADB_PATH, "logcat", "-c"], check=False, timeout=10)
+        # Step 1: Install with the "-g" cheat code to auto-grant all permissions
+        print(f"[Sandbox] Installing {package_name} with auto-granted permissions...")
+        subprocess.run([ADB_PATH, "install", "-t", "-g", apk_path], capture_output=True, timeout=60)
         
-        # 2. Install the APK (Timeout prevents infinite hang if APK is corrupted)
-        print(f"[Sandbox] Installing {package_name}...")
-        install_result = subprocess.run(
-            [ADB_PATH, "install", "-t", apk_path], 
-            capture_output=True, 
-            text=True,
-            encoding="utf-8", 
-            errors="ignore",
-            timeout=60
-        )
-        if "Success" not in install_result.stdout:
-            print(f"[Sandbox Warning] Install failed or app is already installed.")
-
-        # 3. Trigger the Payload (Monkey Tool)
-        print(f"[Sandbox] Detonating payload with 500 simulated events...")
+        # Step 2: Wake up the app gently to generate a Process ID (PID)
+        print(f"[Sandbox] Waking up {package_name} to generate PID...")
         try:
-            subprocess.run(
-                [ADB_PATH, "shell", "monkey", "-p", package_name, 
-                 "--ignore-crashes", "--ignore-timeouts", "--ignore-security-exceptions", 
-                 "-v", "500"], 
-                capture_output=True, 
-                text=True, 
-                encoding="utf-8", 
-                errors="ignore",
-                timeout=60 # Reduced to 60 seconds so you don't wait forever
-            )
+            subprocess.run([ADB_PATH, "shell", "monkey", "-p", package_name, "1"], capture_output=True, timeout=10)
         except subprocess.TimeoutExpired:
-            print("[Sandbox] Monkey detonation hit the time limit (this is normal). Proceeding to logs...")
+            print(f"[Sandbox Warning] Initial wake-up command timed out, but app is likely awake. Proceeding...")
         
-        # --- NEW ARCHITECTURE: PID FILTERING ---
-        # Find the specific Process ID of the malware so we don't scan the whole Android OS!
-        print(f"[Sandbox] Isolating Process ID (PID) for {package_name}...")
+        time.sleep(2)
+        
+        # Step 3: Isolate the Process ID (PID)
         pid_result = subprocess.run(
             [ADB_PATH, "shell", "pidof", package_name], 
-            capture_output=True, 
-            text=True, 
-            errors="ignore"
+            capture_output=True, text=True
         )
         app_pid = pid_result.stdout.strip()
 
-        # Give the malware 5 seconds to finish its background tasks after clicking stops
-        time.sleep(5)
-        
-        # 4. Extract Telemetry (Dump Logcat)
-        print(f"[Sandbox] Extracting runtime telemetry...")
-        
-        # If we successfully captured the PID, ONLY extract logs for that specific app!
+        raw_strace = ""
         if app_pid and app_pid.isdigit():
-            print(f"[Sandbox] Success! Filtering logs exclusively for PID: {app_pid}")
-            logcat_cmd = [ADB_PATH, "logcat", "--pid", app_pid, "-d"]
-        else:
-            print(f"[Sandbox Warning] App closed too quickly to catch PID. Dumping full OS logs.")
-            logcat_cmd = [ADB_PATH, "logcat", "-d"]
-
-        logcat_result = subprocess.run(
-            logcat_cmd, 
-            capture_output=True, 
-            text=True,
-            encoding="utf-8", 
-            errors="ignore",
-            timeout=30 # Prevent freezing during log extraction
-        )
-        raw_logs = logcat_result.stdout
-        
-        # ---------------------------------------------------------
-        # ML TEAM HANDOFF: Nageshwar's XGBoost Logic
-        # ---------------------------------------------------------
-        print(f"[Brain 2] Feeding frequency telemetry to XGBoost...")
-        
-        # Determine which APIs to scan for
-        target_apis = SENSITIVE_APIS
-        if os.path.exists(FEATURES_PATH):
+            print(f"[Sandbox] PID {app_pid} isolated. Starting background strace surveillance (60s strict window)...")
+            
+            # Step 4: Start strace (Enforcing exactly 60 seconds to match the AI training data)
+            strace_cmd = [ADB_PATH, "shell", f"timeout -s 2 60 strace -c -p {app_pid}"]
+            strace_process = subprocess.Popen(strace_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            
+            # Step 5: Unleash Monkey attack
+            # 🚨 FIX 1: Added --throttle 100 so it mimics a real human for ~50 seconds!
+            print(f"[Sandbox] Triggering payload with Monkey tool (Human speed: 500 events)...")
             try:
-                target_apis = joblib.load(FEATURES_PATH)
-                if hasattr(target_apis, 'tolist'):
-                    target_apis = target_apis.tolist()
-                print(f"[Brain 2] Successfully loaded {len(target_apis)} CICMalDroid features.")
-            except Exception as e:
-                print(f"[Brain 2 Warning] Could not load feature list, falling back to MVP APIs: {e}")
+                subprocess.run(
+                    [ADB_PATH, "shell", "monkey", "-p", package_name, "--throttle", "100", "--ignore-crashes", "--ignore-timeouts", "--ignore-security-exceptions", "-v", "500"], 
+                    capture_output=True, timeout=60
+                )
+            except subprocess.TimeoutExpired:
+                print(f"[Sandbox Warning] Monkey tool reached 60s limit. Proceeding to evidence extraction...")
+            
+            # Step 6: Wait for strace to finish recording and grab the math table
+            # 🚨 FIX 2 & 3: Waiting out the full 60 seconds and gracefully killing to prevent data wipes!
+            print(f"[Sandbox] Finalizing 60-second surveillance window and compiling math table...")
+            try:
+                # We give Python 75 seconds total to wait for the 60-second Android process to finish
+                stdout, stderr = strace_process.communicate(timeout=75)
+                raw_strace = stderr + "\n" + stdout
+            except subprocess.TimeoutExpired:
+                # 🚨 If it hangs, we gracefully send an INT signal via ADB instead of brutally killing it
+                subprocess.run([ADB_PATH, "shell", "pkill", "-2", "strace"], capture_output=True)
+                stdout, stderr = strace_process.communicate()
+                raw_strace = stderr + "\n" + stdout
+        else:
+            print(f"[Sandbox Warning] App crashed immediately. Cannot attach strace.")
 
-        # 5. Parse the frequencies
-        api_frequencies = parse_logcat(raw_logs, target_apis)
+        print(f"[Brain 2] Loading KronoDroid feature alignment...")
+        target_syscalls = []
+        if os.path.exists(FEATURES_PATH):
+            target_syscalls = joblib.load(FEATURES_PATH)
+            if hasattr(target_syscalls, 'tolist'):
+                target_syscalls = target_syscalls.tolist()
+        else:
+            print("[Brain 2 Error] Feature sequence missing! Inference will fail.")
+            
+        # Parse the raw math
+        syscall_frequencies = parse_strace_output(raw_strace, target_syscalls)
         
-        # --- DISPLAY ACTIVE APIs IN TERMINAL ---
-        active_apis = {k: v for k, v in api_frequencies.items() if v > 0}
-        print(f"[Sandbox] Active APIs triggered during detonation: {active_apis}")
-        
+        calculated_score = 0.0
         try:
             if not os.path.exists(MODEL_PATH):
-                raise FileNotFoundError("brain2_xgb.json not found in models folder!")
+                raise FileNotFoundError("Champion model not found!")
                 
-            # --- XGBOOST DIMENSIONALITY PADDING FIX (DYNAMIC) ---
-            features_list = list(api_frequencies.values())
-            EXPECTED_FEATURES = len(target_apis) # Dynamically matches Nageshwar's model (474)
+            features_list = [syscall_frequencies.get(api, 0) for api in target_syscalls]
+            features_df = pd.DataFrame([features_list], columns=target_syscalls)
             
-            if len(features_list) < EXPECTED_FEATURES:
-                padding = [0] * (EXPECTED_FEATURES - len(features_list))
-                features_list.extend(padding)
-                print(f"[Brain 2] Zero-Padding Applied. Expanded array to {len(features_list)} features.")
-
-            # Convert the padded list into a 2D Array for XGBoost
-            features_array = np.array([features_list])
-            
-            # Load the Model and Predict unconditionally
             model = xgb.XGBClassifier()
             model.load_model(MODEL_PATH)
             
-            # predict_proba gives [Probability_Benign, Probability_Malicious]
-            prediction = model.predict_proba(features_array)
+            prediction = model.predict_proba(features_df)
             malware_probability = prediction[0][1] 
             
             calculated_score = float(round(malware_probability * 100, 2))
-            print(f"[Brain 2] ✅ XGBoost Inference Complete. True Score: {calculated_score}%")
+            print(f"[Brain 2] ✅ XGBoost Inference Complete. True Behavioral Score: {calculated_score}%")
             
         except Exception as ml_err:
-            print(f"[Brain 2 Warning] ML Failed, falling back to heuristic math: {ml_err}")
-            # Advanced Heuristic Fallback
-            total_suspicious_calls = sum(api_frequencies.values())
-            # Cap the score at 98.0% for heuristics
-            calculated_score = float(min(total_suspicious_calls * 4.5, 98.0))
-            if total_suspicious_calls == 0:
-                calculated_score = 12.5
+            print(f"[Brain 2 Warning] ML Failed: {ml_err}")
+            calculated_score = 0.0
 
         return {
             "status": "success",
@@ -267,23 +190,14 @@ def run_dynamic_analysis(apk_path: str) -> dict:
             "message": "Detonation successful."
         }
 
-    except subprocess.TimeoutExpired as timeout_err:
-        print(f"[Sandbox Error] Execution timed out: {timeout_err.cmd}")
-        return {"status": "error", "dynamic_score": 0.0, "message": "Sandbox timeout during execution"}
-        
     except Exception as e:
         print(f"[Sandbox Error] Fatal exception: {e}")
         return {"status": "error", "dynamic_score": 0.0, "message": str(e)}
 
     finally:
-        # ---------------------------------------------------------
-        # SCORCHED EARTH TEARDOWN (With Timeouts to prevent hanging)
-        # ---------------------------------------------------------
         print(f"[Sandbox] Executing Scorched Earth Teardown...")
         try:
-            # Force uninstall and clear logs, but timeout after 30 seconds if frozen
-            subprocess.run([ADB_PATH, "uninstall", package_name], capture_output=True, check=False, timeout=30)
-            subprocess.run([ADB_PATH, "logcat", "-c"], capture_output=True, check=False, timeout=30)
+            subprocess.run([ADB_PATH, "uninstall", package_name], capture_output=True, timeout=30)
             print(f"[Sandbox] === ENVIRONMENT STERILIZED ===\n")
         except Exception as teardown_err:
-            print(f"[Sandbox Error] Failed to sterilize environment. Next boot will self-heal. Error: {teardown_err}\n")
+            print(f"[Sandbox Error] Teardown failed: {teardown_err}\n")
