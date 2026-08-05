@@ -15,7 +15,9 @@ from androguard.core.apk import APK
 # ==========================================
 # 1. SYSTEM PATHS & CONFIGURATION
 # ==========================================
-ADB_PATH = r"D:\Android\SDK\platform-tools\adb.exe" # Assuming ADB is in system PATH, or provide full path
+ADB_PATH = r"C:\Users\Laxman\AppData\Local\Android\Sdk\platform-tools\adb.exe"
+EMULATOR_PATH = r"C:\Users\Laxman\AppData\Local\Android\Sdk\emulator\emulator.exe"
+AVD_NAME = "Pixel_5"
 
 # Dynamic paths for the newly trained Brain 2 Champion Models
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -29,14 +31,60 @@ FEATURES_PATH = os.path.join(MODELS_DIR, 'kronodroid_feature_columns.joblib')
 def ensure_emulator_alive():
     print("\n[System] Verifying Sandbox integrity before detonation...")
     try:
-        # Elevate to root so we have permissions to attach strace to processes
+        # Check active ADB devices
         subprocess.run([ADB_PATH, "root"], capture_output=True, check=False)
         result = subprocess.run([ADB_PATH, "devices"], capture_output=True, text=True, timeout=10)
         
-        if "emulator-" not in result.stdout:
-            print("[System Warning] Emulator is offline! Please start it via app.py or manually.")
-            return False
+        # Verify if an emulator is online in 'device' mode (not offline)
+        device_online = False
+        for line in result.stdout.splitlines():
+            if "emulator-" in line and "device" in line and "offline" not in line:
+                device_online = True
+                break
+                
+        if not device_online:
+            print("[System Warning] Emulator is offline or not running. Attempting self-healing...")
             
+            # Kill stale offline emulator processes if present
+            if "emulator-" in result.stdout and "offline" in result.stdout:
+                print("[System] Clearing stale offline emulator process...")
+                subprocess.run(["taskkill", "/F", "/IM", "qemu-system-x86_64-headless.exe"], capture_output=True)
+                subprocess.run(["taskkill", "/F", "/IM", "qemu-system-x86_64.exe"], capture_output=True)
+                subprocess.run(["taskkill", "/F", "/IM", "emulator.exe"], capture_output=True)
+                subprocess.run([ADB_PATH, "kill-server"], capture_output=True)
+                time.sleep(2)
+                subprocess.run([ADB_PATH, "start-server"], capture_output=True)
+                time.sleep(1)
+
+            # Boot emulator if available
+            if os.path.exists(EMULATOR_PATH):
+                print(f"[System] Booting emulator {AVD_NAME}...")
+                subprocess.Popen([
+                    EMULATOR_PATH,
+                    "-avd", AVD_NAME,
+                    "-no-window",
+                    "-no-audio"
+                ])
+                print("[System] Waiting for emulator to respond to ADB...")
+                try:
+                    subprocess.run([ADB_PATH, "wait-for-device"], timeout=45)
+                except subprocess.TimeoutExpired:
+                    print("[System Warning] ADB wait-for-device timed out.")
+                
+                # Poll sys.boot_completed
+                for _ in range(30):
+                    boot_check = subprocess.run([ADB_PATH, "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True)
+                    if "1" in boot_check.stdout:
+                        print("[System] Emulator fully booted!")
+                        break
+                    time.sleep(2)
+            else:
+                print("[System Error] Emulator binary not found!")
+                return False
+
+        # Elevate root so we have permissions to attach strace to processes
+        subprocess.run([ADB_PATH, "root"], capture_output=True, check=False)
+        time.sleep(1)
         subprocess.run([ADB_PATH, "shell", "setenforce", "0"], capture_output=True, check=False)
         return True
     except Exception as e:
@@ -46,13 +94,52 @@ def ensure_emulator_alive():
 # ==========================================
 # 3. CORE HELPER FUNCTIONS
 # ==========================================
-def get_package_name(apk_path):
+def get_package_info(apk_path):
+    """
+    Extracts package name and launcher main activity using androguard.
+    """
     try:
         apk = APK(apk_path)
-        return apk.get_package()
+        package_name = apk.get_package()
+        main_activity = apk.get_main_activity()
+        return package_name, main_activity
     except Exception as e:
-        print(f"[Sandbox Error] Could not extract package name: {e}")
-        return None
+        print(f"[Sandbox Error] Could not extract APK metadata: {e}")
+        return None, None
+
+def get_app_pid(package_name):
+    """
+    Robustly queries the PID of the package using pidof and ps fallback.
+    """
+    # 1. Try pidof
+    try:
+        pid_result = subprocess.run(
+            [ADB_PATH, "shell", "pidof", package_name], 
+            capture_output=True, text=True, timeout=5
+        )
+        stdout_str = pid_result.stdout.strip()
+        if stdout_str:
+            pids = [p for p in stdout_str.split() if p.isdigit()]
+            if pids:
+                return pids[0]
+    except Exception:
+        pass
+
+    # 2. Try ps -A fallback
+    try:
+        ps_result = subprocess.run(
+            [ADB_PATH, "shell", "ps", "-A"], 
+            capture_output=True, text=True, timeout=5
+        )
+        for line in ps_result.stdout.splitlines():
+            if package_name in line:
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    return parts[1]
+    except Exception:
+        pass
+
+    return None
 
 def parse_strace_output(strace_text, target_syscalls):
     """
@@ -77,7 +164,6 @@ def parse_strace_output(strace_text, target_syscalls):
                     
     total_extracted = sum(frequencies.values())
     print(f"[Brain 2] Extracted {total_extracted} total target syscalls.")
-    
     print(f"\n[Sandbox Debug] RAW STRACE OS OUTPUT:\n{strace_text.strip()}\n")
         
     return frequencies
@@ -89,44 +175,53 @@ def run_dynamic_analysis(apk_path: str) -> dict:
     if not os.path.exists(apk_path):
         return {"status": "error", "dynamic_score": 0.0, "message": "File not found"}
 
-    package_name = get_package_name(apk_path)
+    package_name, main_activity = get_package_info(apk_path)
     if not package_name:
         return {"status": "error", "dynamic_score": 0.0, "message": "Invalid APK package"}
 
-    ensure_emulator_alive()
+    is_alive = ensure_emulator_alive()
+    if not is_alive:
+        print("[Sandbox Error] Cannot continue dynamic detonation without an active emulator.")
+        return {"status": "error", "dynamic_score": 0.0, "message": "Emulator offline or unresponsive"}
+
     print(f"\n[Sandbox] === STARTING DYNAMIC DETONATION: {package_name} ===")
     
     try:
-        # Step 1: Install with the "-g" cheat code to auto-grant all permissions
+        # Step 1: Install with "-r -t -g" flags
         print(f"[Sandbox] Installing {package_name} with auto-granted permissions...")
-        subprocess.run([ADB_PATH, "install", "-t", "-g", apk_path], capture_output=True, timeout=60)
+        install_res = subprocess.run([ADB_PATH, "install", "-r", "-t", "-g", apk_path], capture_output=True, text=True, timeout=60)
+        if install_res.returncode != 0 and "Success" not in install_res.stdout:
+            err_msg = install_res.stderr.strip() or install_res.stdout.strip()
+            print(f"[Sandbox Error] Installation failed: {err_msg}")
+            return {"status": "error", "dynamic_score": 0.0, "message": f"APK Install Failed: {err_msg}"}
         
-        # Step 2: Wake up the app gently to generate a Process ID (PID)
-        print(f"[Sandbox] Waking up {package_name} to generate PID...")
-        try:
-            subprocess.run([ADB_PATH, "shell", "monkey", "-p", package_name, "1"], capture_output=True, timeout=10)
-        except subprocess.TimeoutExpired:
-            print(f"[Sandbox Warning] Initial wake-up command timed out, but app is likely awake. Proceeding...")
+        # Step 2: Launch the main activity or trigger launcher event
+        print(f"[Sandbox] Launching {package_name} (Activity: {main_activity or 'Launcher'})...")
+        if main_activity:
+            subprocess.run([ADB_PATH, "shell", "am", "start", "-n", f"{package_name}/{main_activity}"], capture_output=True, timeout=10)
+        else:
+            subprocess.run([ADB_PATH, "shell", "monkey", "-p", package_name, "-c", "android.intent.category.LAUNCHER", "1"], capture_output=True, timeout=10)
         
         time.sleep(2)
         
-        # Step 3: Isolate the Process ID (PID)
-        pid_result = subprocess.run(
-            [ADB_PATH, "shell", "pidof", package_name], 
-            capture_output=True, text=True
-        )
-        app_pid = pid_result.stdout.strip()
+        # Step 3: Isolate PID
+        app_pid = get_app_pid(package_name)
+        if not app_pid:
+            # Fallback launch if app needed an extra second to create its process
+            print(f"[Sandbox] PID not found on initial check. Triggering secondary wake-up...")
+            subprocess.run([ADB_PATH, "shell", "monkey", "-p", package_name, "1"], capture_output=True, timeout=10)
+            time.sleep(1)
+            app_pid = get_app_pid(package_name)
 
         raw_strace = ""
-        if app_pid and app_pid.isdigit():
+        if app_pid:
             print(f"[Sandbox] PID {app_pid} isolated. Starting background strace surveillance (60s strict window)...")
             
-            # Step 4: Start strace (Enforcing exactly 60 seconds to match the AI training data)
-            strace_cmd = [ADB_PATH, "shell", f"timeout -s 2 60 strace -c -p {app_pid}"]
+            # Step 4: Start strace (-f to follow threads/forks)
+            strace_cmd = [ADB_PATH, "shell", f"timeout -s 2 60 strace -f -c -p {app_pid}"]
             strace_process = subprocess.Popen(strace_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             
-            # Step 5: Unleash Monkey attack
-            # 🚨 FIX 1: Added --throttle 100 so it mimics a real human for ~50 seconds!
+            # Step 5: Unleash Monkey payload
             print(f"[Sandbox] Triggering payload with Monkey tool (Human speed: 500 events)...")
             try:
                 subprocess.run(
@@ -136,20 +231,17 @@ def run_dynamic_analysis(apk_path: str) -> dict:
             except subprocess.TimeoutExpired:
                 print(f"[Sandbox Warning] Monkey tool reached 60s limit. Proceeding to evidence extraction...")
             
-            # Step 6: Wait for strace to finish recording and grab the math table
-            # 🚨 FIX 2 & 3: Waiting out the full 60 seconds and gracefully killing to prevent data wipes!
+            # Step 6: Finalize strace
             print(f"[Sandbox] Finalizing 60-second surveillance window and compiling math table...")
             try:
-                # We give Python 75 seconds total to wait for the 60-second Android process to finish
                 stdout, stderr = strace_process.communicate(timeout=75)
                 raw_strace = stderr + "\n" + stdout
             except subprocess.TimeoutExpired:
-                # 🚨 If it hangs, we gracefully send an INT signal via ADB instead of brutally killing it
                 subprocess.run([ADB_PATH, "shell", "pkill", "-2", "strace"], capture_output=True)
                 stdout, stderr = strace_process.communicate()
                 raw_strace = stderr + "\n" + stdout
         else:
-            print(f"[Sandbox Warning] App crashed immediately. Cannot attach strace.")
+            print(f"[Sandbox Warning] Could not isolate active process PID for {package_name}. App may require manual UI interaction or background service.")
 
         print(f"[Brain 2] Loading KronoDroid feature alignment...")
         target_syscalls = []
@@ -200,4 +292,4 @@ def run_dynamic_analysis(apk_path: str) -> dict:
             subprocess.run([ADB_PATH, "uninstall", package_name], capture_output=True, timeout=30)
             print(f"[Sandbox] === ENVIRONMENT STERILIZED ===\n")
         except Exception as teardown_err:
-            print(f"[Sandbox Error] Teardown failed: {teardown_err}\n")
+            print(f"[Sandbox Error] Teardown failed: {teardown_err}\n")

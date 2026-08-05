@@ -167,6 +167,322 @@ function ScoreGauge({ score, label }) {
 }
 
 /* --------------------------------------------------------------
+   Brain 3: LLM Threat Intelligence Report Component (gemma4:12b)
+----------------------------------------------------------------*/
+function LlmAnalysisReport({ text, prompt }) {
+  const [showRawPrompt, setShowRawPrompt] = useState(false);
+  if (!text) return null;
+
+  const renderFormattedText = (rawText) => {
+    const lines = rawText.split("\n");
+    return lines.map((line, idx) => {
+      const trimmed = line.trim();
+      if (!trimmed) {
+        return <div key={idx} className="llm-spacer" />;
+      }
+
+      // Format headers (1. What is..., ### Header, **Header**)
+      const isHeader = /^(?:\d+\.|\#\#\#|\#\#|\*\*).*$/.test(trimmed);
+
+      // Markdown bold conversion (**text** -> <strong>text</strong>)
+      const parts = line.split(/(\*\*.*?\*\*)/g);
+      const formattedContent = parts.map((part, pIdx) => {
+        if (part.startsWith("**") && part.endsWith("**")) {
+          return <strong key={pIdx} className="llm-bold">{part.slice(2, -2)}</strong>;
+        }
+        return part;
+      });
+
+      if (isHeader) {
+        return (
+          <h4 key={idx} className="llm-section-header">
+            {formattedContent}
+          </h4>
+        );
+      }
+
+      if (trimmed.startsWith("* ") || trimmed.startsWith("- ")) {
+        return (
+          <li key={idx} className="llm-bullet">
+            {formattedContent}
+          </li>
+        );
+      }
+
+      return (
+        <p key={idx} className="llm-paragraph">
+          {formattedContent}
+        </p>
+      );
+    });
+  };
+
+  return (
+    <div className="panel llm-panel">
+      <div className="llm-panel-header">
+        <div className="llm-panel-title">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--cyan)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+          <span>Brain 3 • LLM Threat Intelligence</span>
+        </div>
+        <div className="llm-model-badge">
+          <span className="live-dot" />
+          <span>Ollama (gemma4:12b)</span>
+        </div>
+      </div>
+      <div className="llm-content">
+        {renderFormattedText(text)}
+      </div>
+
+      {prompt && (
+        <div className="raw-prompt-box">
+          <button 
+            type="button" 
+            className="raw-prompt-toggle" 
+            onClick={() => setShowRawPrompt(!showRawPrompt)}
+          >
+            {showRawPrompt ? "▼ Hide Extracted Blueprint (Sent to Ollama)" : "▶ View Extracted Blueprint (Sent to Ollama)"}
+          </button>
+          {showRawPrompt && (
+            <pre className="raw-prompt-content">
+              {prompt}
+            </pre>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------
+   Deep App Blueprint Panel Component
+----------------------------------------------------------------*/
+function AppBlueprintPanel({ blueprint }) {
+  if (!blueprint || Object.keys(blueprint).length === 0) return null;
+
+  const { framework, screens, buttons, features_claimed, features_actual,
+          ui_labels, mismatches, suspicion_flags } = blueprint;
+
+  const hasContent = (screens && screens.length > 0) || 
+                     (buttons && buttons.length > 0) || 
+                     (features_claimed && features_claimed.length > 0) ||
+                     (features_actual && features_actual.length > 0);
+
+  if (!hasContent && (!mismatches || mismatches.length === 0)) return null;
+
+  // Feature icons mapping
+  const featureIcons = {
+    "Leaf / Plant Scanner": "\u{1F33F}",
+    "Weather Detector": "\u{1F326}",
+    "QR / Barcode Scanner": "\u{1F4F7}",
+    "Payment / Banking": "\u{1F4B3}",
+    "Social Media / Chat": "\u{1F4AC}",
+    "E-Commerce / Shopping": "\u{1F6D2}",
+    "Health / Fitness": "\u{1F3CB}",
+    "Education / Learning": "\u{1F4DA}",
+    "News / Media": "\u{1F4F0}",
+    "File Manager": "\u{1F4C2}",
+    "Calculator": "\u{1F522}",
+    "Flashlight / Torch": "\u{1F526}",
+    "Photo Editor": "\u{1F3A8}",
+    "Video Player": "\u{1F3AC}",
+    "Music Player": "\u{1F3B5}",
+    "Maps / Navigation": "\u{1F5FA}",
+    "Notes / Todo": "\u{1F4DD}",
+    "VPN / Proxy": "\u{1F510}",
+    "Cleaner / Booster": "\u{1F9F9}",
+    "Antivirus / Security": "\u{1F6E1}",
+    "Wallpaper / Theme": "\u{1F5BC}",
+    "Alarm / Clock": "\u{23F0}",
+    "Camera": "\u{1F4F8}",
+    "Microphone / Audio Record": "\u{1F3A4}",
+    "GPS Location Tracking": "\u{1F4CD}",
+    "SMS / Text Messages": "\u{1F4E9}",
+    "Phone Calls / Telephony": "\u{1F4DE}",
+    "Contacts / Address Book": "\u{1F4D2}",
+    "Accessibility / Keylogger": "\u{26A0}",
+    "Root Access / Superuser": "\u{1F6A8}",
+    "Network Exfiltration": "\u{1F310}",
+    "Device Admin / Lock": "\u{1F512}",
+    "Clipboard Reader": "\u{1F4CB}",
+    "Overlay / Screen Overlay": "\u{1F5A5}",
+    "Account Access": "\u{1F464}",
+    "Bluetooth": "\u{1F4F6}",
+    "Biometrics / Fingerprint": "\u{1F91A}",
+    "Screen Capture / Screenshot": "\u{1F4F1}",
+    "NFC": "\u{1F4E1}",
+  };
+
+  const frameworkColors = {
+    "React Native": "#61dafb",
+    "Flutter": "#02569B",
+    "Java/Kotlin": "#F89820",
+  };
+
+  return (
+    <div className="panel blueprint-panel">
+      <div className="blueprint-header">
+        <div className="blueprint-title">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--cyan)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="3" width="7" height="7" />
+            <rect x="14" y="3" width="7" height="7" />
+            <rect x="14" y="14" width="7" height="7" />
+            <rect x="3" y="14" width="7" height="7" />
+          </svg>
+          <span>Deep App Blueprint</span>
+        </div>
+        <div className="blueprint-badges">
+          <span className="framework-badge" style={{ borderColor: frameworkColors[framework] || 'var(--cyan)', color: frameworkColors[framework] || 'var(--cyan)' }}>
+            {framework}
+          </span>
+          {suspicion_flags > 0 && (
+            <span className="suspicion-badge">
+              {suspicion_flags} Alert{suspicion_flags > 1 ? 's' : ''}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Screens Section */}
+      {screens && screens.length > 0 && (
+        <div className="blueprint-section">
+          <div className="section-label">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <rect x="5" y="2" width="14" height="20" rx="2" />
+              <line x1="12" y1="18" x2="12" y2="18" />
+            </svg>
+            Screens ({screens.length})
+          </div>
+          <div className="blueprint-tags">
+            {screens.map((s, i) => (
+              <span key={i} className={`blueprint-tag ${s.includes('(Home)') ? 'tag-home' : ''}`}>
+                {s.includes('(Home)') && <span className="home-dot" />}
+                {s}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Buttons Section */}
+      {buttons && buttons.length > 0 && (
+        <div className="blueprint-section">
+          <div className="section-label">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <rect x="3" y="8" width="18" height="8" rx="3" />
+            </svg>
+            Buttons & Actions ({buttons.length})
+          </div>
+          <div className="blueprint-tags">
+            {buttons.map((b, i) => (
+              <span key={i} className="blueprint-tag tag-button">{b}</span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* UI Labels Section */}
+      {ui_labels && ui_labels.length > 0 && (
+        <div className="blueprint-section">
+          <div className="section-label">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <line x1="17" y1="10" x2="3" y2="10" />
+              <line x1="21" y1="6" x2="3" y2="6" />
+              <line x1="14" y1="14" x2="3" y2="14" />
+            </svg>
+            Visible Text & Labels
+          </div>
+          <div className="blueprint-tags">
+            {ui_labels.map((l, i) => (
+              <span key={i} className="blueprint-tag tag-label">{l}</span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Feature Match: What it SHOWS vs What it DOES */}
+      {((features_claimed && features_claimed.length > 0) || (features_actual && features_actual.length > 0)) && (
+        <div className="blueprint-section feature-match-section">
+          <div className="section-label" style={{ marginBottom: 12 }}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            </svg>
+            Feature Match Analysis
+          </div>
+          <div className="feature-match-grid">
+            {/* Left: What app shows */}
+            <div className="feature-col">
+              <div className="feature-col-header feature-col-claimed">
+                <span className="col-icon">{"\u{1F441}"}</span> What App SHOWS
+              </div>
+              <div className="feature-items">
+                {features_claimed && features_claimed.length > 0 ? features_claimed.map((f, i) => (
+                  <div key={i} className="feature-item claimed">
+                    <span className="feature-icon">{featureIcons[f] || "\u{1F4E6}"}</span>
+                    <span>{f}</span>
+                  </div>
+                )) : (
+                  <div className="feature-item empty">No features detected in UI</div>
+                )}
+              </div>
+            </div>
+
+            {/* Divider */}
+            <div className="feature-divider">
+              <span className="vs-badge">VS</span>
+            </div>
+
+            {/* Right: What app actually does */}
+            <div className="feature-col">
+              <div className="feature-col-header feature-col-actual">
+                <span className="col-icon">{"\u{1F50D}"}</span> What App DOES
+              </div>
+              <div className="feature-items">
+                {features_actual && features_actual.length > 0 ? features_actual.map((f, i) => {
+                  const isSuspicious = ["Accessibility / Keylogger", "Root Access / Superuser",
+                    "Device Admin / Lock", "Screen Capture / Screenshot"].includes(f);
+                  return (
+                    <div key={i} className={`feature-item actual ${isSuspicious ? 'suspicious' : ''}`}>
+                      <span className="feature-icon">{featureIcons[f] || "\u{2699}"}</span>
+                      <span>{f}</span>
+                      {isSuspicious && <span className="sus-badge">!</span>}
+                    </div>
+                  );
+                }) : (
+                  <div className="feature-item empty">No capabilities detected</div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mismatch Alerts */}
+      {mismatches && mismatches.length > 0 && (
+        <div className="blueprint-section mismatch-section">
+          <div className="section-label mismatch-label">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--danger)" strokeWidth="2">
+              <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            Suspicion Alerts ({mismatches.length})
+          </div>
+          <div className="mismatch-list">
+            {mismatches.map((m, i) => (
+              <div key={i} className="mismatch-card">
+                <span className="mismatch-text">{m}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------
    Main component
 ----------------------------------------------------------------*/
 export default function ApkUploader() {
@@ -430,6 +746,16 @@ export default function ApkUploader() {
                   )}
                 </div>
               </div>
+
+              {/* DEEP APP BLUEPRINT PANEL */}
+              {result.backend.app_blueprint && (
+                <AppBlueprintPanel blueprint={result.backend.app_blueprint} />
+              )}
+
+              {/* BRAIN 3 LLM THREAT INTELLIGENCE (OLLAMA GEMMA4:12B) */}
+              {(result.backend.llm_analysis || result.backend.llm_summary) && (
+                <LlmAnalysisReport text={result.backend.llm_analysis || result.backend.llm_summary} prompt={result.backend.llm_prompt} />
+              )}
 
             </div>
           )}
@@ -700,5 +1026,382 @@ const CSS = `
 }
 .perm-tag:hover {
   background: rgba(34, 211, 238, 0.2);
+}
+
+/* Brain 3 LLM Panel Styles */
+.llm-panel {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 24px;
+  margin-top: 16px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+}
+.llm-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 14px;
+}
+.llm-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 600;
+  font-size: 16px;
+  color: var(--text);
+}
+.llm-model-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(34, 211, 238, 0.08);
+  border: 1px solid rgba(34, 211, 238, 0.25);
+  color: var(--cyan);
+  padding: 4px 12px;
+  border-radius: 16px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+}
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--teal);
+  box-shadow: 0 0 8px var(--teal);
+  animation: pulseDot 1.5s ease-in-out infinite;
+}
+.llm-content {
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #c9d6f0;
+}
+.llm-section-header {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--cyan);
+  margin-top: 14px;
+  margin-bottom: 6px;
+}
+.llm-paragraph {
+  margin-bottom: 8px;
+}
+.llm-bullet {
+  margin-left: 20px;
+  margin-bottom: 4px;
+  list-style-type: disc;
+}
+.llm-bold {
+  color: #ffffff;
+  font-weight: 600;
+}
+.llm-spacer {
+  height: 6px;
+}
+.raw-prompt-box {
+  margin-top: 20px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.raw-prompt-toggle {
+  background: transparent;
+  border: none;
+  color: var(--cyan);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.raw-prompt-toggle:hover {
+  text-decoration: underline;
+}
+.raw-prompt-content {
+  margin-top: 12px;
+  padding: 14px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-dim);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+/* =============================================================
+   DEEP APP BLUEPRINT PANEL
+   ============================================================= */
+.blueprint-panel {
+  background: linear-gradient(135deg, rgba(18, 27, 46, 0.95), rgba(22, 33, 58, 0.9));
+  border: 1px solid rgba(34, 211, 238, 0.2);
+  border-radius: 14px;
+  padding: 0;
+  overflow: hidden;
+}
+.blueprint-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid rgba(34, 211, 238, 0.12);
+  background: rgba(34, 211, 238, 0.04);
+}
+.blueprint-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text);
+}
+.blueprint-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.framework-badge {
+  padding: 3px 10px;
+  border-radius: 20px;
+  border: 1px solid;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: 'IBM Plex Mono', monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.suspicion-badge {
+  padding: 3px 10px;
+  border-radius: 20px;
+  background: rgba(255, 107, 107, 0.15);
+  border: 1px solid rgba(255, 107, 107, 0.4);
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: 'IBM Plex Mono', monospace;
+  animation: pulseAlert 2s ease-in-out infinite;
+}
+@keyframes pulseAlert {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}
+
+.blueprint-section {
+  padding: 14px 20px;
+  border-bottom: 1px solid rgba(34, 211, 238, 0.08);
+}
+.blueprint-section:last-child {
+  border-bottom: none;
+}
+.section-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  margin-bottom: 10px;
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+.blueprint-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.blueprint-tag {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-weight: 500;
+  background: rgba(34, 211, 238, 0.08);
+  border: 1px solid rgba(34, 211, 238, 0.15);
+  color: var(--text);
+  transition: all 0.2s ease;
+}
+.blueprint-tag:hover {
+  background: rgba(34, 211, 238, 0.15);
+  border-color: rgba(34, 211, 238, 0.3);
+}
+.tag-home {
+  background: rgba(34, 211, 153, 0.12);
+  border-color: rgba(34, 211, 153, 0.3);
+  color: var(--teal);
+  font-weight: 600;
+}
+.home-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--teal);
+  margin-right: 5px;
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.3); opacity: 0.7; }
+}
+.tag-button {
+  background: rgba(242, 169, 59, 0.1);
+  border-color: rgba(242, 169, 59, 0.25);
+  color: var(--amber);
+}
+.tag-label {
+  background: rgba(140, 153, 184, 0.08);
+  border-color: rgba(140, 153, 184, 0.2);
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+/* Feature Match Grid */
+.feature-match-section {
+  padding-bottom: 18px;
+}
+.feature-match-grid {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(34, 211, 238, 0.12);
+}
+.feature-col {
+  background: rgba(0, 0, 0, 0.2);
+}
+.feature-col-header {
+  padding: 10px 14px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: 'IBM Plex Mono', monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.feature-col-claimed {
+  background: rgba(34, 211, 238, 0.08);
+  color: var(--cyan);
+  border-bottom: 1px solid rgba(34, 211, 238, 0.15);
+}
+.feature-col-actual {
+  background: rgba(242, 169, 59, 0.08);
+  color: var(--amber);
+  border-bottom: 1px solid rgba(242, 169, 59, 0.15);
+}
+.col-icon {
+  font-size: 13px;
+}
+.feature-items {
+  padding: 8px 10px;
+}
+.feature-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-family: 'IBM Plex Sans', sans-serif;
+  color: var(--text);
+  transition: background 0.2s;
+}
+.feature-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.feature-item.suspicious {
+  color: var(--danger);
+  font-weight: 600;
+}
+.feature-item.empty {
+  color: var(--text-faint);
+  font-style: italic;
+  font-size: 11px;
+}
+.feature-icon {
+  font-size: 15px;
+  width: 20px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.sus-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.feature-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+  width: 40px;
+}
+.vs-badge {
+  padding: 4px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: 'Space Grotesk', sans-serif;
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Mismatch Alerts */
+.mismatch-section {
+  padding-top: 16px;
+}
+.mismatch-label {
+  color: var(--danger) !important;
+}
+.mismatch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mismatch-card {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(255, 107, 107, 0.06);
+  border: 1px solid rgba(255, 107, 107, 0.2);
+  border-left: 3px solid var(--danger);
+  transition: all 0.2s ease;
+}
+.mismatch-card:hover {
+  background: rgba(255, 107, 107, 0.1);
+  border-color: rgba(255, 107, 107, 0.35);
+}
+.mismatch-text {
+  font-size: 12px;
+  color: var(--text);
+  line-height: 1.5;
+  font-family: 'IBM Plex Sans', sans-serif;
 }
 `;

@@ -11,6 +11,9 @@ from static_engine import run_static_analysis
 # Import dynamic engine (Blueprint for XGBoost / Sandboxing)
 from dynamic_engine import run_dynamic_analysis
 
+# Import LLM engine (Brain 3: Universal Framework Extractor / Ollama gemma4:12b)
+from llm_engine import run_llm_analysis
+
 app = Flask(__name__)
 # Change this to allow all origins during testing
 CORS(app, resources={r"/api/*": {"origins": "*"}})
@@ -18,7 +21,7 @@ CORS(app, resources={r"/api/*": {"origins": "*"}})
 # ---------------------------------------------------------
 # SANDBOX LIFECYCLE MANAGEMENT (Auto-Boot)
 # ---------------------------------------------------------
-EMULATOR_PATH = r"D:\Android\SDK\emulator\emulator.exe"
+EMULATOR_PATH = r"C:\Users\Laxman\AppData\Local\Android\Sdk\emulator\emulator.exe"
 AVD_NAME = "Pixel_5"
 
 def boot_sandbox():
@@ -94,13 +97,31 @@ def scan_apk():
         dynamic_result = run_dynamic_analysis(filepath)
         dynamic_score = dynamic_result.get("dynamic_score", 92.4)
 
-        # 5. Return authentic, real results to the frontend
+        # 5. Brain 3: Execute LLM Threat Intelligence (Ollama gemma4:12b)
+        llm_res = run_llm_analysis(filepath)
+        if isinstance(llm_res, dict):
+            llm_summary = llm_res.get("summary", "")
+            llm_prompt = llm_res.get("prompt", "")
+            app_blueprint = llm_res.get("app_blueprint", {})
+        elif isinstance(llm_res, tuple):
+            llm_summary, llm_prompt = llm_res
+            app_blueprint = {}
+        else:
+            llm_summary = str(llm_res)
+            llm_prompt = ""
+            app_blueprint = {}
+
+        # 6. Return authentic, real results to the frontend
         return jsonify({
             "status": "success",
             "filename": filename,
             "static_score": static_score,
-            "dynamic_score": round(dynamic_score,2),
-            "permissions": extracted_permissions
+            "dynamic_score": round(dynamic_score, 2),
+            "permissions": extracted_permissions,
+            "llm_analysis": llm_summary,
+            "llm_summary": llm_summary,
+            "llm_prompt": llm_prompt,
+            "app_blueprint": app_blueprint
         }), 200
 
     except Exception as e:
