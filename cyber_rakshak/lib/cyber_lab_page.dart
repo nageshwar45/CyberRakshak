@@ -96,7 +96,7 @@ class _CyberLabPageState extends State<CyberLabPage> with SingleTickerProviderSt
             },
             child: Container(
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF12151C).withOpacity(0.8) : Colors.white.withOpacity(0.8),
+                color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.8),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(Icons.arrow_back_ios_new_rounded, color: isDark ? Colors.white : const Color(0xFF081B3A), size: 20),
@@ -157,16 +157,16 @@ class _CyberLabPageState extends State<CyberLabPage> with SingleTickerProviderSt
       child: Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF12151C).withOpacity(0.5) : Colors.white.withOpacity(0.5),
+          color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.5) : Colors.white.withValues(alpha: 0.5),
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: Colors.white.withOpacity(0.1)),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
         ),
         child: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.blueAccent.withOpacity(0.1),
+                color: Colors.blueAccent.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.psychology_rounded, color: Colors.blueAccent, size: 32),
@@ -210,7 +210,7 @@ class _CyberLabPageState extends State<CyberLabPage> with SingleTickerProviderSt
                 width: 2,
               ),
               boxShadow: [
-                BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 4)),
+                BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 4)),
               ],
             ),
             child: Row(
@@ -268,9 +268,9 @@ class _CyberLabPageState extends State<CyberLabPage> with SingleTickerProviderSt
             width: double.infinity,
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: isDark ? Colors.black.withOpacity(0.3) : Colors.white,
+              color: isDark ? Colors.black.withValues(alpha: 0.3) : Colors.white,
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: Colors.blueAccent.withOpacity(0.2)),
+              border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.2)),
             ),
             child: _isAnalyzing
               ? Column(
@@ -284,7 +284,7 @@ class _CyberLabPageState extends State<CyberLabPage> with SingleTickerProviderSt
                     const Text("AI is decyphering code structure...", style: TextStyle(color: Colors.grey, fontSize: 13)),
                     const SizedBox(height: 10),
                     LinearProgressIndicator(
-                      backgroundColor: Colors.blueAccent.withOpacity(0.1),
+                      backgroundColor: Colors.blueAccent.withValues(alpha: 0.1),
                       color: Colors.blueAccent,
                       borderRadius: BorderRadius.circular(10),
                     ),

@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'localization.dart';
 import 'entrance_fader.dart';
 import 'utils.dart';
+import 'api_service.dart';
+import 'scan_history_service.dart';
 
 class PhishingPage extends StatefulWidget {
   const PhishingPage({super.key});
@@ -14,7 +16,7 @@ class PhishingPage extends StatefulWidget {
 class _PhishingPageState extends State<PhishingPage> {
   final TextEditingController _linkController = TextEditingController();
   bool _isAnalyzing = false;
-  Map<String, dynamic>? _analysisResult;
+  PhishingResult? _analysisResult;
 
   @override
   void dispose() {
@@ -36,7 +38,7 @@ class _PhishingPageState extends State<PhishingPage> {
           padding: const EdgeInsets.all(8.0),
           child: Container(
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF12151C).withOpacity(0.8) : Colors.white.withOpacity(0.8),
+              color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.8),
               borderRadius: BorderRadius.circular(12),
             ),
             child: IconButton(
@@ -123,8 +125,8 @@ class _PhishingPageState extends State<PhishingPage> {
   }
 
   Widget _buildAnalysisReport(bool isDark, S s) {
-    final bool isSafe = _analysisResult!['safe'];
-    final color = isSafe ? const Color(0xFF4CAF50) : const Color(0xFFF44336);
+    final result = _analysisResult!;
+    final color = result.isSafe ? const Color(0xFF4CAF50) : const Color(0xFFF44336);
     
     return Container(
       width: double.infinity,
@@ -132,27 +134,103 @@ class _PhishingPageState extends State<PhishingPage> {
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF12151C) : Colors.white,
         borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: color.withOpacity(0.3), width: 1.5),
+        border: Border.all(color: color.withValues(alpha: 0.3), width: 1.5),
       ),
       child: Column(
         children: [
           Row(
             children: [
-              Icon(isSafe ? Icons.verified_rounded : Icons.gpp_maybe_rounded, color: color, size: 30),
+              Icon(result.isSafe ? Icons.verified_rounded : Icons.gpp_maybe_rounded, color: color, size: 30),
               const SizedBox(width: 15),
-              Text(
-                isSafe ? "URL is Safe" : "URL is Suspicious!",
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      result.isSafe ? "URL is Safe" : "URL is Suspicious!",
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color),
+                    ),
+                    if (result.verdict.isNotEmpty)
+                      Text(
+                        result.verdict,
+                        style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),
           const SizedBox(height: 20),
+          // Phishing Score Indicator
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              children: [
+                Text('Phishing Risk Score', style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                const SizedBox(height: 8),
+                Text(
+                  '${result.phishingScore}/100',
+                  style: TextStyle(fontSize: 36, fontWeight: FontWeight.bold, color: color),
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: result.phishingScore / 100,
+                    minHeight: 8,
+                    backgroundColor: Colors.grey.withValues(alpha: 0.1),
+                    valueColor: AlwaysStoppedAnimation<Color>(color),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
           const Divider(),
           const SizedBox(height: 10),
-          _buildReportDetail("SSL Status", isSafe ? "Valid & Secure" : "Missing/Invalid", isSafe, isDark),
-          _buildReportDetail("Domain Age", isSafe ? "5 Years" : "2 Days", isSafe, isDark),
-          _buildReportDetail("Global Blacklist", "Not Found", true, isDark),
-          _buildReportDetail("Phishing Score", isSafe ? "Low (2/100)" : "High (89/100)", isSafe, isDark),
+          // Detailed report from backend
+          _buildReportDetail("SSL Status", result.sslStatus, result.sslStatus.contains('Valid'), isDark),
+          _buildReportDetail("Domain Age", result.domainAge, !result.domainAge.contains('Day'), isDark),
+          _buildReportDetail("Global Blacklist", result.blacklistStatus, result.blacklistStatus.contains('Not Found') || result.blacklistStatus.contains('Not checked'), isDark),
+          // Flags section
+          if (result.flags.isNotEmpty) ...[
+            const SizedBox(height: 15),
+            const Divider(),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Detected Flags (${result.flags.length})',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white70 : Colors.black87,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            ...result.flags.map((flag) => Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.warning_amber_rounded, size: 16, color: Colors.orange[700]),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      flag,
+                      style: TextStyle(fontSize: 12, color: Colors.grey[700], height: 1.3),
+                    ),
+                  ),
+                ],
+              ),
+            )),
+          ],
           const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,
@@ -186,7 +264,7 @@ class _PhishingPageState extends State<PhishingPage> {
         color: isDark ? const Color(0xFF12151C) : Colors.white,
         borderRadius: BorderRadius.circular(30),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 20, offset: const Offset(0, 10)),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 20, offset: const Offset(0, 10)),
         ],
       ),
       child: Column(
@@ -194,7 +272,7 @@ class _PhishingPageState extends State<PhishingPage> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: const Color(0xFF4CAF50).withOpacity(0.1),
+              color: const Color(0xFF4CAF50).withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
             child: const Icon(Icons.link_rounded, color: Color(0xFF4CAF50), size: 40),
@@ -218,19 +296,26 @@ class _PhishingPageState extends State<PhishingPage> {
               hintText: s.enterUrl,
               hintStyle: const TextStyle(fontSize: 14, color: Colors.grey),
               filled: true,
-              fillColor: isDark ? Colors.black.withOpacity(0.2) : const Color(0xFFF8FAFF),
+              fillColor: isDark ? Colors.black.withValues(alpha: 0.2) : const Color(0xFFF8FAFF),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(15),
                 borderSide: BorderSide.none,
               ),
               contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+              suffixIcon: _linkController.text.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear, size: 18, color: Colors.grey),
+                      onPressed: () => setState(() => _linkController.clear()),
+                    )
+                  : null,
             ),
+            onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 25),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed: () => _analyzeLink(s),
+              onPressed: _isAnalyzing ? null : () => _analyzeLink(s),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF4CAF50),
                 foregroundColor: Colors.white,
@@ -252,7 +337,7 @@ class _PhishingPageState extends State<PhishingPage> {
       padding: const EdgeInsets.all(40),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
-        color: isDark ? const Color(0xFF12151C).withOpacity(0.5) : Colors.white.withOpacity(0.5),
+        color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.5) : Colors.white.withValues(alpha: 0.5),
       ),
       child: Column(
         children: [
@@ -272,6 +357,8 @@ class _PhishingPageState extends State<PhishingPage> {
     );
   }
 
+  /// Connects to the Flask backend for real URL phishing analysis.
+  /// Falls back to local heuristic analysis if backend is unreachable.
   void _analyzeLink(S s) async {
     if (_linkController.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -285,19 +372,29 @@ class _PhishingPageState extends State<PhishingPage> {
       _analysisResult = null;
     });
 
-    // Simulate analysis delay
-    await Future.delayed(const Duration(seconds: 3));
+    try {
+      final result = await ApiService.checkPhishing(_linkController.text);
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    final String url = _linkController.text.toLowerCase();
-    final bool isSuspicious = url.contains("login") || url.contains("bank") || url.contains("update") || url.length < 10;
+      // Save to history
+      await ScanHistoryService.savePhishingResult(_linkController.text, result);
 
-    setState(() {
-      _isAnalyzing = false;
-      _analysisResult = {
-        'safe': !isSuspicious,
-      };
-    });
+      setState(() {
+        _isAnalyzing = false;
+        _analysisResult = result;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isAnalyzing = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Analysis error: ${e.toString().replaceFirst("Exception: ", "")}'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 }

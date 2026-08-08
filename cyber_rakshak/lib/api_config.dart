@@ -1,0 +1,26 @@
+/// Centralized API configuration for CyberRakshak.
+///
+/// Change [baseUrl] when switching between environments:
+/// - Android Emulator: `http://10.0.2.2:5000` (maps to host localhost)
+/// - Physical device:  `http://<YOUR_PC_IP>:5000` (e.g. `192.168.1.5`)
+/// - GCP Cloud Run:    `https://cyberrakshak-<id>.run.app`
+class ApiConfig {
+  // ──────────────────────────────────────────────
+  // CHANGE THIS to your deployed URL for production
+  // ──────────────────────────────────────────────
+  static const String baseUrl = 'http://172.21.255.52:5000';
+
+  // Endpoints
+  static String get scanEndpoint => '$baseUrl/api/scan';
+  static String get scanStreamEndpoint => '$baseUrl/api/scan-stream';
+  static String get phishingEndpoint => '$baseUrl/api/phishing-check';
+  static String get healthEndpoint => '$baseUrl/api/health';
+
+  // Timeouts
+  static const Duration connectTimeout = Duration(seconds: 15);
+  static const Duration scanTimeout = Duration(minutes: 30);
+  static const Duration phishingTimeout = Duration(seconds: 30);
+
+  // Max APK size (must match backend MAX_CONTENT_LENGTH)
+  static const int maxApkSizeBytes = 300 * 1024 * 1024; // 300 MB
+}

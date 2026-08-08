@@ -18,6 +18,7 @@ import 'localization.dart';
 import 'animated_button.dart';
 import 'utils.dart';
 import 'entrance_fader.dart';
+import 'scan_history_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.title});
@@ -41,6 +42,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   late AnimationController _logoController;
   final ScrollController _scrollController = ScrollController();
 
+  // Real scan statistics from persistent storage
+  int _totalScans = 0;
+  int _threatsFound = 0;
+  int _safeApps = 0;
+
   @override
   void initState() {
     super.initState();
@@ -49,8 +55,22 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       duration: const Duration(seconds: 2),
     )..repeat(reverse: true);
 
+    // Load real scan stats from persistent storage
+    _loadScanStats();
+
     // Auto-scroll effect after entrance animations
     _triggerAutoScroll();
+  }
+
+  Future<void> _loadScanStats() async {
+    final stats = await ScanHistoryService.getStats();
+    if (mounted) {
+      setState(() {
+        _totalScans = stats['total_scans'] ?? 0;
+        _threatsFound = stats['threats_found'] ?? 0;
+        _safeApps = stats['safe_apps'] ?? 0;
+      });
+    }
   }
 
   void _triggerAutoScroll() {
@@ -289,7 +309,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     color: isDark ? const Color(0xFF12151C) : Colors.white,
                     borderRadius: BorderRadius.circular(24),
                     boxShadow: [
-                      BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 4)),
+                      BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 4)),
                     ],
                   ),
                   child: Column(
@@ -298,7 +318,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: primaryColor.withOpacity(0.1),
+                          color: primaryColor.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Icon(tips[index]['icon'], color: primaryColor, size: 20),
@@ -342,7 +362,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         color: isDark ? const Color(0xFF12151C) : Colors.white,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 4)),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 4)),
         ],
       ),
       child: Stack(
@@ -392,7 +412,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w300,
-                  color: isDark ? Colors.white70 : const Color(0xFF081B3A).withOpacity(0.7),
+                  color: isDark ? Colors.white70 : const Color(0xFF081B3A).withValues(alpha: 0.7),
                 ),
               ),
               Text(
@@ -625,7 +645,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         color: isDark ? const Color(0xFF12151C) : Colors.white,
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10, offset: const Offset(0, 4)),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, 4)),
         ],
       ),
       child: Column(
@@ -633,7 +653,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         children: [
           Container(
             padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
             child: Icon(icon, color: color, size: 24),
           ),
           const SizedBox(height: 12),
@@ -661,7 +681,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               decoration: BoxDecoration(
                 color: color,
                 borderRadius: BorderRadius.circular(10),
-                boxShadow: [BoxShadow(color: color.withOpacity(0.2), blurRadius: 8, offset: const Offset(0, 4))],
+                boxShadow: [BoxShadow(color: color.withValues(alpha: 0.2), blurRadius: 8, offset: const Offset(0, 4))],
               ),
               child: Center(
                 child: Text(
@@ -705,23 +725,33 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           SizedBox(
             width: 140,
             child: ResponsiveButton(
-              onTap: () => _navigateToPage(const HistoryPage(showBackButton: true)),
-              child: _buildMetricCard(s.totalScans, "15,432", Icons.search_rounded, const Color(0xFF3FA9F5), true, isDark)
+              onTap: () async {
+                await Navigator.push(context, AppUtils.animatedRoute(const HistoryPage(showBackButton: true)));
+                _loadScanStats(); // Refresh stats when returning from history
+              },
+              child: _buildMetricCard(s.totalScans, _formatNumber(_totalScans), Icons.search_rounded, const Color(0xFF3FA9F5), true, isDark)
             ),
           ),
           const SizedBox(width: 12),
           SizedBox(
             width: 140,
-            child: _buildMetricCard(s.threatsFound, "2,341", Icons.error_outline_rounded, const Color(0xFFFF5252), true, isDark),
+            child: _buildMetricCard(s.threatsFound, _formatNumber(_threatsFound), Icons.error_outline_rounded, const Color(0xFFFF5252), true, isDark),
           ),
           const SizedBox(width: 12),
           SizedBox(
             width: 140,
-            child: _buildMetricCard(s.safeApps, "13,091", Icons.check_circle_outline_rounded, const Color(0xFF4CAF50), true, isDark),
+            child: _buildMetricCard(s.safeApps, _formatNumber(_safeApps), Icons.check_circle_outline_rounded, const Color(0xFF4CAF50), true, isDark),
           ),
         ],
       ),
     );
+  }
+
+  String _formatNumber(int n) {
+    if (n >= 1000) {
+      return '${(n / 1000).toStringAsFixed(1)}K';
+    }
+    return n.toString();
   }
 
   Widget _buildMetricCard(String title, String value, IconData icon, Color accentColor, bool useGradient, bool isDark) {
@@ -734,14 +764,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ? LinearGradient(
           colors: [
             accentColor,
-            accentColor.withOpacity(0.8),
+            accentColor.withValues(alpha: 0.8),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         )
             : null,
         boxShadow: [
-          BoxShadow(color: accentColor.withOpacity(0.15), blurRadius: 15, offset: const Offset(0, 8)),
+          BoxShadow(color: accentColor.withValues(alpha: 0.15), blurRadius: 15, offset: const Offset(0, 8)),
         ],
       ),
       child: Column(
@@ -750,7 +780,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.2),
+              color: Colors.white.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(icon, color: Colors.white, size: 20),
@@ -786,7 +816,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         color: isDark ? const Color(0xFF12151C) : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 20, offset: const Offset(0, -5)),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 20, offset: const Offset(0, -5)),
         ],
       ),
       child: ClipRRect(
@@ -860,11 +890,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           width: 68, height: 68,
           decoration: BoxDecoration(
             color: primaryColor, shape: BoxShape.circle,
-            boxShadow: [BoxShadow(color: primaryColor.withOpacity(0.3), blurRadius: 15, offset: const Offset(0, 6))],
+            boxShadow: [BoxShadow(color: primaryColor.withValues(alpha: 0.3), blurRadius: 15, offset: const Offset(0, 6))],
             gradient: LinearGradient(
               colors: isDark
-                  ? [Colors.white, Colors.white.withOpacity(0.8)]
-                  : [primaryColor, primaryColor.withOpacity(0.8)],
+                  ? [Colors.white, Colors.white.withValues(alpha: 0.8)]
+                  : [primaryColor, primaryColor.withValues(alpha: 0.8)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),

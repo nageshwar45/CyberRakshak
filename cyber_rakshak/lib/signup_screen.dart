@@ -227,7 +227,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         borderRadius: BorderRadius.circular(30),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.1),
+                            color: Colors.black.withValues(alpha: 0.1),
                             blurRadius: 20,
                             offset: const Offset(0, 10),
                           ),
@@ -257,7 +257,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                 color: const Color(0xFF4CAF50),
                                 borderRadius: BorderRadius.circular(15),
                                 boxShadow: [
-                                  BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 8, offset: const Offset(0, 4)),
+                                  BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 8, offset: const Offset(0, 4)),
                                 ],
                               ),
                               child: Center(child: Text(s.signUp, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold))),
@@ -268,12 +268,12 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         
                           Row(
                             children: [
-                              Expanded(child: Divider(color: Colors.grey.withOpacity(0.3))),
+                              Expanded(child: Divider(color: Colors.grey.withValues(alpha: 0.3))),
                               Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: 15),
-                                child: Text("OR", style: TextStyle(color: Colors.grey.withOpacity(0.8), fontSize: 12, fontWeight: FontWeight.bold)),
+                                child: Text("OR", style: TextStyle(color: Colors.grey.withValues(alpha: 0.8), fontSize: 12, fontWeight: FontWeight.bold)),
                               ),
-                              Expanded(child: Divider(color: Colors.grey.withOpacity(0.3))),
+                              Expanded(child: Divider(color: Colors.grey.withValues(alpha: 0.3))),
                             ],
                           ),
                         
@@ -284,7 +284,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               decoration: BoxDecoration(
-                                border: Border.all(color: Colors.grey.withOpacity(0.3)),
+                                border: Border.all(color: Colors.grey.withValues(alpha: 0.3)),
                                 borderRadius: BorderRadius.circular(15),
                               ),
                               child: Row(
@@ -335,7 +335,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
         hintStyle: const TextStyle(fontSize: 14, color: Colors.grey),
         prefixIcon: Icon(icon, color: Colors.grey, size: 22),
         filled: true,
-        fillColor: isDark ? Colors.black.withOpacity(0.3) : const Color(0xFFF8FAFF),
+        fillColor: isDark ? Colors.black.withValues(alpha: 0.3) : const Color(0xFFF8FAFF),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide.none),
         contentPadding: const EdgeInsets.symmetric(vertical: 18),
       ),

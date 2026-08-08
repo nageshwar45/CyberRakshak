@@ -35,7 +35,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
           padding: const EdgeInsets.all(8.0),
           child: Container(
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF12151C).withOpacity(0.8) : Colors.white.withOpacity(0.8),
+              color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.8),
               borderRadius: BorderRadius.circular(12),
             ),
             child: IconButton(
@@ -100,7 +100,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
         color: isDark ? const Color(0xFF12151C) : Colors.white,
         borderRadius: BorderRadius.circular(30),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 20, offset: const Offset(0, 10)),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 20, offset: const Offset(0, 10)),
         ],
       ),
       child: Column(
@@ -140,7 +140,7 @@ class _FeedbackPageState extends State<FeedbackPage> {
               hintText: "Tell us how we can improve...",
               hintStyle: const TextStyle(fontSize: 14, color: Colors.grey),
               filled: true,
-              fillColor: isDark ? Colors.black.withOpacity(0.2) : const Color(0xFFF8FAFF),
+              fillColor: isDark ? Colors.black.withValues(alpha: 0.2) : const Color(0xFFF8FAFF),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(20),
                 borderSide: BorderSide.none,

@@ -173,7 +173,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFF3FA9F5).withOpacity(0.2 * _logoFade.value),
+                                color: const Color(0xFF3FA9F5).withValues(alpha: 0.2 * _logoFade.value),
                                 blurRadius: 80,
                                 spreadRadius: 20,
                               ),
@@ -188,9 +188,9 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                               shaderCallback: (bounds) {
                                 return LinearGradient(
                                   colors: [
-                                    Colors.white.withOpacity(0.0),
-                                    Colors.white.withOpacity(0.8),
-                                    Colors.white.withOpacity(0.0),
+                                    Colors.white.withValues(alpha: 0.0),
+                                    Colors.white.withValues(alpha: 0.8),
+                                    Colors.white.withValues(alpha: 0.0),
                                   ],
                                   stops: [
                                     _shimmerPosition.value - 0.3,
@@ -236,9 +236,9 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                             shaderCallback: (bounds) {
                               return LinearGradient(
                                 colors: [
-                                  Colors.white.withOpacity(0.0),
-                                  Colors.white.withOpacity(0.7),
-                                  Colors.white.withOpacity(0.0),
+                                  Colors.white.withValues(alpha: 0.0),
+                                  Colors.white.withValues(alpha: 0.7),
+                                  Colors.white.withValues(alpha: 0.0),
                                 ],
                                 stops: [
                                   _shimmerPosition.value - 0.2,
@@ -260,7 +260,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                                 letterSpacing: s.locale.languageCode == 'en' ? 2 : 0, // No letter spacing for complex scripts
                                 shadows: [
                                   Shadow(
-                                    color: const Color(0xFF1976D2).withOpacity(0.2),
+                                    color: const Color(0xFF1976D2).withValues(alpha: 0.2),
                                     blurRadius: 10,
                                     offset: const Offset(0, 3),
                                   ),
@@ -284,7 +284,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                         child: Text(
                           s.mission,
                           style: TextStyle(
-                            color: const Color(0xFF081B3A).withOpacity(0.6),
+                            color: const Color(0xFF081B3A).withValues(alpha: 0.6),
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 3,

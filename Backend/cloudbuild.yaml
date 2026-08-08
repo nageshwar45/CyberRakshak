@@ -1,0 +1,48 @@
+# ─────────────────────────────────────────────────────
+# CyberRakshak Backend - Cloud Build CI/CD Configuration
+# ─────────────────────────────────────────────────────
+# Deploy to Cloud Run with: gcloud builds submit
+# ─────────────────────────────────────────────────────
+
+steps:
+  # Step 1: Build the Docker image
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['build', '-t', 'gcr.io/$PROJECT_ID/cyberrakshak-backend', '.']
+
+  # Step 2: Push to Container Registry
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', 'gcr.io/$PROJECT_ID/cyberrakshak-backend']
+
+  # Step 3: Deploy to Cloud Run
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'deploy'
+      - 'cyberrakshak-backend'
+      - '--image'
+      - 'gcr.io/$PROJECT_ID/cyberrakshak-backend'
+      - '--region'
+      - 'asia-south1'          # Mumbai region (closest to India)
+      - '--platform'
+      - 'managed'
+      - '--allow-unauthenticated'
+      - '--memory'
+      - '2Gi'                   # 2GB RAM for ML models
+      - '--cpu'
+      - '2'                     # 2 vCPUs
+      - '--timeout'
+      - '600s'                  # 10-minute timeout for long scans
+      - '--concurrency'
+      - '10'
+      - '--min-instances'
+      - '0'
+      - '--max-instances'
+      - '3'
+      - '--set-env-vars'
+      - 'FLASK_ENV=production'
+
+images:
+  - 'gcr.io/$PROJECT_ID/cyberrakshak-backend'
+
+timeout: '1200s'  # 20-minute build timeout

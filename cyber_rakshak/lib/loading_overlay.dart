@@ -8,7 +8,7 @@ class PremiumLoadingOverlay extends StatefulWidget {
     showDialog(
       context: context,
       barrierDismissible: false,
-      barrierColor: Colors.black.withOpacity(0.6),
+      barrierColor: Colors.black.withValues(alpha: 0.6),
       builder: (_) => const PremiumLoadingOverlay(),
     );
   }
@@ -94,12 +94,12 @@ class _PremiumLoadingOverlayState extends State<PremiumLoadingOverlay> with Tick
                     height: 180,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(color: primaryColor.withOpacity(0.1), width: 1),
+                      border: Border.all(color: primaryColor.withValues(alpha: 0.1), width: 1),
                     ),
                     child: CircularProgressIndicator(
                       value: 0.15,
                       strokeWidth: 2,
-                      color: primaryColor.withOpacity(0.4),
+                      color: primaryColor.withValues(alpha: 0.4),
                       strokeCap: StrokeCap.round,
                     ),
                   ),
@@ -110,13 +110,13 @@ class _PremiumLoadingOverlayState extends State<PremiumLoadingOverlay> with Tick
                   turns: Tween(begin: 1.0, end: 0.0).animate(
                     CurvedAnimation(parent: _rotateController, curve: Curves.easeInOut)
                   ),
-                  child: Container(
+                  child: SizedBox(
                     width: 130,
                     height: 130,
                     child: CircularProgressIndicator(
                       value: 0.25,
                       strokeWidth: 8,
-                      color: primaryColor.withOpacity(0.6),
+                      color: primaryColor.withValues(alpha: 0.6),
                       strokeCap: StrokeCap.round,
                     ),
                   ),
@@ -135,7 +135,7 @@ class _PremiumLoadingOverlayState extends State<PremiumLoadingOverlay> with Tick
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: primaryColor.withOpacity(0.2),
+                          color: primaryColor.withValues(alpha: 0.2),
                           width: 1,
                         ),
                       ),
@@ -158,7 +158,7 @@ class _PremiumLoadingOverlayState extends State<PremiumLoadingOverlay> with Tick
                     color: primaryColor,
                     boxShadow: [
                       BoxShadow(
-                        color: primaryColor.withOpacity(0.8),
+                        color: primaryColor.withValues(alpha: 0.8),
                         blurRadius: 20,
                         spreadRadius: 5,
                       ),
@@ -201,7 +201,7 @@ class _PremiumLoadingOverlayState extends State<PremiumLoadingOverlay> with Tick
             const SizedBox(height: 50),
             
             // Modern Scanning Line
-            Container(
+            SizedBox(
               width: 240,
               height: 2,
               child: Stack(
@@ -209,7 +209,7 @@ class _PremiumLoadingOverlayState extends State<PremiumLoadingOverlay> with Tick
                   Container(
                     width: double.infinity,
                     height: 1,
-                    color: Colors.white.withOpacity(0.1),
+                    color: Colors.white.withValues(alpha: 0.1),
                   ),
                   AnimatedBuilder(
                     animation: _rotateController,

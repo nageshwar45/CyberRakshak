@@ -38,7 +38,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
           padding: const EdgeInsets.all(8.0),
           child: Container(
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF12151C).withOpacity(0.8) : Colors.white.withOpacity(0.8),
+              color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.8),
               borderRadius: BorderRadius.circular(12),
             ),
             child: IconButton(
@@ -60,7 +60,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
           if (!_cleared)
             IconButton(
               onPressed: () => setState(() => _cleared = true),
-              icon: Icon(Icons.delete_sweep_outlined, color: Colors.redAccent.withOpacity(0.8)),
+              icon: Icon(Icons.delete_sweep_outlined, color: Colors.redAccent.withValues(alpha: 0.8)),
             ),
           const SizedBox(width: 10),
         ],
@@ -178,9 +178,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF12151C) : Colors.white,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.blueAccent.withOpacity(0.2), width: 1),
+          border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.2), width: 1),
           boxShadow: [
-            BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10, offset: const Offset(0, 4)),
+            BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, 4)),
           ],
         ),
         child: Column(
@@ -191,7 +191,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.blueAccent.withOpacity(0.1),
+                    color: Colors.blueAccent.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Text(
@@ -254,7 +254,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.notifications_off_rounded, size: 80, color: Colors.grey.withOpacity(0.3)),
+          Icon(Icons.notifications_off_rounded, size: 80, color: Colors.grey.withValues(alpha: 0.3)),
           const SizedBox(height: 20),
           Text(s.noNotifications, style: const TextStyle(color: Colors.grey, fontSize: 16)),
         ],
@@ -270,7 +270,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
         color: isDark ? const Color(0xFF12151C) : Colors.white,
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10, offset: const Offset(0, 4)),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, 4)),
         ],
       ),
       child: Row(
@@ -279,7 +279,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
+              color: color.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(icon, color: color, size: 24),

@@ -1,0 +1,443 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:http/http.dart' as http;
+import 'api_config.dart';
+
+// ─────────────────────────────────────────────────────────
+// Data models for scan results
+// ─────────────────────────────────────────────────────────
+
+/// Holds the complete result of an APK scan (from /api/scan or assembled from SSE).
+class ScanResult {
+  final String filename;
+  final double staticScore;
+  final double dynamicScore;
+  final List<String> permissions;
+  final String llmAnalysis;
+  final String llmPrompt;
+  final Map<String, dynamic> appBlueprint;
+  final Map<String, dynamic> timings;
+  final DateTime scannedAt;
+
+  ScanResult({
+    required this.filename,
+    required this.staticScore,
+    required this.dynamicScore,
+    required this.permissions,
+    this.llmAnalysis = '',
+    this.llmPrompt = '',
+    this.appBlueprint = const {},
+    this.timings = const {},
+    DateTime? scannedAt,
+  }) : scannedAt = scannedAt ?? DateTime.now();
+
+  /// Overall threat level based on scores.
+  String get threatLevel {
+    final maxScore = staticScore > dynamicScore ? staticScore : dynamicScore;
+    if (maxScore >= 75) return 'CRITICAL';
+    if (maxScore >= 50) return 'HIGH';
+    if (maxScore >= 25) return 'MEDIUM';
+    return 'LOW';
+  }
+
+  bool get isThreat => staticScore >= 50 || dynamicScore >= 50;
+
+  Map<String, dynamic> toJson() => {
+    'filename': filename,
+    'static_score': staticScore,
+    'dynamic_score': dynamicScore,
+    'permissions': permissions,
+    'llm_analysis': llmAnalysis,
+    'llm_prompt': llmPrompt,
+    'app_blueprint': appBlueprint,
+    'timings': timings,
+    'scanned_at': scannedAt.toIso8601String(),
+  };
+
+  factory ScanResult.fromJson(Map<String, dynamic> json) => ScanResult(
+    filename: json['filename'] ?? '',
+    staticScore: (json['static_score'] ?? 0).toDouble(),
+    dynamicScore: (json['dynamic_score'] ?? 0).toDouble(),
+    permissions: List<String>.from(json['permissions'] ?? []),
+    llmAnalysis: json['llm_analysis'] ?? json['llm_summary'] ?? '',
+    llmPrompt: json['llm_prompt'] ?? '',
+    appBlueprint: Map<String, dynamic>.from(json['app_blueprint'] ?? {}),
+    timings: Map<String, dynamic>.from(json['timings'] ?? {}),
+    scannedAt: json['scanned_at'] != null
+        ? DateTime.tryParse(json['scanned_at']) ?? DateTime.now()
+        : DateTime.now(),
+  );
+}
+
+/// Result of a phishing URL analysis.
+class PhishingResult {
+  final bool isSafe;
+  final String sslStatus;
+  final String domainAge;
+  final String blacklistStatus;
+  final int phishingScore;
+  final String verdict;
+  final List<String> flags;
+
+  PhishingResult({
+    required this.isSafe,
+    this.sslStatus = 'Unknown',
+    this.domainAge = 'Unknown',
+    this.blacklistStatus = 'Not Found',
+    this.phishingScore = 0,
+    this.verdict = '',
+    this.flags = const [],
+  });
+
+  factory PhishingResult.fromJson(Map<String, dynamic> json) => PhishingResult(
+    isSafe: json['safe'] ?? true,
+    sslStatus: json['ssl_status'] ?? 'Unknown',
+    domainAge: json['domain_age'] ?? 'Unknown',
+    blacklistStatus: json['blacklist_status'] ?? 'Not Found',
+    phishingScore: json['phishing_score'] ?? 0,
+    verdict: json['verdict'] ?? '',
+    flags: List<String>.from(json['flags'] ?? []),
+  );
+}
+
+// ─────────────────────────────────────────────────────────
+// SSE Event callbacks for streaming scan
+// ─────────────────────────────────────────────────────────
+typedef OnPhaseCallback = void Function(String phase, String message);
+typedef OnBrain1Callback = void Function(double staticScore, List<String> permissions, double timeSec);
+typedef OnBrain2Callback = void Function(double dynamicScore, double timeSec);
+typedef OnBrain3ContextCallback = void Function(Map<String, dynamic> blueprint, String prompt, double timeSec, String? error);
+typedef OnLlmTokenCallback = void Function(String token);
+typedef OnDoneCallback = void Function(String filename, Map<String, dynamic> timings);
+typedef OnErrorCallback = void Function(String message);
+typedef OnProgressCallback = void Function(double progress, String status);
+
+// ─────────────────────────────────────────────────────────
+// Main API Service
+// ─────────────────────────────────────────────────────────
+class ApiService {
+  /// Check if the backend is reachable.
+  static Future<bool> healthCheck() async {
+    try {
+      final response = await http.get(
+        Uri.parse(ApiConfig.healthEndpoint),
+      ).timeout(ApiConfig.connectTimeout);
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Upload APK for non-streaming scan (legacy endpoint).
+  /// Returns the full [ScanResult] after all analysis is complete.
+  static Future<ScanResult> scanApk(String filePath) async {
+    final file = File(filePath);
+    if (!await file.exists()) {
+      throw Exception('APK file not found: $filePath');
+    }
+
+    final fileSize = await file.length();
+    if (fileSize > ApiConfig.maxApkSizeBytes) {
+      throw Exception('File size exceeds ${ApiConfig.maxApkSizeBytes ~/ (1024 * 1024)}MB limit');
+    }
+
+    final request = http.MultipartRequest('POST', Uri.parse(ApiConfig.scanEndpoint));
+    request.files.add(await http.MultipartFile.fromPath('file', filePath));
+
+    final streamedResponse = await request.send().timeout(ApiConfig.scanTimeout);
+    final response = await http.Response.fromStream(streamedResponse);
+
+    if (response.statusCode != 200) {
+      final body = jsonDecode(response.body);
+      throw Exception(body['message'] ?? 'Scan failed with status ${response.statusCode}');
+    }
+
+    final json = jsonDecode(response.body);
+    return ScanResult.fromJson(json);
+  }
+
+  /// Upload APK for SSE streaming scan.
+  /// This replicates the exact SSE protocol used by the React frontend.
+  /// Progress and results are delivered via callbacks.
+  static Future<ScanResult> scanApkStream({
+    required String filePath,
+    OnPhaseCallback? onPhase,
+    OnBrain1Callback? onBrain1,
+    OnBrain2Callback? onBrain2,
+    OnBrain3ContextCallback? onBrain3Context,
+    OnLlmTokenCallback? onLlmToken,
+    OnDoneCallback? onDone,
+    OnErrorCallback? onError,
+    OnProgressCallback? onProgress,
+  }) async {
+    final file = File(filePath);
+    if (!await file.exists()) {
+      throw Exception('APK file not found: $filePath');
+    }
+
+    final fileSize = await file.length();
+    if (fileSize > ApiConfig.maxApkSizeBytes) {
+      throw Exception('File size exceeds ${ApiConfig.maxApkSizeBytes ~/ (1024 * 1024)}MB limit');
+    }
+
+    // Build multipart request manually for streaming response
+    final uri = Uri.parse(ApiConfig.scanStreamEndpoint);
+    final request = http.MultipartRequest('POST', uri);
+    request.files.add(await http.MultipartFile.fromPath('file', filePath));
+
+    // Report upload phase
+    onProgress?.call(0.05, 'Uploading APK to server...');
+
+    final streamedResponse = await request.send().timeout(ApiConfig.scanTimeout);
+
+    if (streamedResponse.statusCode != 200) {
+      final body = await streamedResponse.stream.bytesToString();
+      try {
+        final json = jsonDecode(body);
+        throw Exception(json['message'] ?? 'Server error ${streamedResponse.statusCode}');
+      } catch (e) {
+        if (e is Exception && e.toString().contains('message')) rethrow;
+        throw Exception('Server error ${streamedResponse.statusCode}: $body');
+      }
+    }
+
+    onProgress?.call(0.15, 'Connected to analysis engine...');
+
+    // Accumulate partial results
+    double staticScore = 0;
+    double dynamicScore = 0;
+    List<String> permissions = [];
+    String llmAnalysis = '';
+    String llmPrompt = '';
+    Map<String, dynamic> appBlueprint = {};
+    Map<String, dynamic> timings = {};
+    String filename = file.path.split(Platform.pathSeparator).last;
+    final llmBuffer = StringBuffer();
+
+    // Parse SSE stream
+    String sseBuffer = '';
+    await for (final chunk in streamedResponse.stream.transform(utf8.decoder)) {
+      sseBuffer += chunk;
+
+      // Split on double newlines (SSE event separator)
+      final parts = sseBuffer.split('\n\n');
+      sseBuffer = parts.removeLast(); // Keep incomplete event in buffer
+
+      for (final part in parts) {
+        if (part.trim().isEmpty) continue;
+
+        String eventType = 'message';
+        String dataStr = '';
+
+        for (final line in part.split('\n')) {
+          if (line.startsWith('event: ')) {
+            eventType = line.substring(7).trim();
+          } else if (line.startsWith('data: ')) {
+            dataStr += line.substring(6);
+          }
+        }
+
+        if (dataStr.isEmpty) continue;
+
+        Map<String, dynamic> data;
+        try {
+          data = jsonDecode(dataStr);
+        } catch (_) {
+          continue;
+        }
+
+        // Handle each SSE event type (matches app.py _sse_event types)
+        switch (eventType) {
+          case 'phase':
+            final phase = data['phase'] as String? ?? '';
+            final message = data['message'] as String? ?? '';
+            onPhase?.call(phase, message);
+
+            // Update progress based on phase
+            switch (phase) {
+              case 'brain1':
+                onProgress?.call(0.20, 'Brain 1: Static Analysis...');
+                break;
+              case 'brain2':
+                onProgress?.call(0.40, 'Brain 2: Dynamic Sandbox...');
+                break;
+              case 'brain3_extract':
+                onProgress?.call(0.60, 'Brain 3: Extracting Blueprint...');
+                break;
+              case 'brain3_stream':
+                onProgress?.call(0.75, 'Brain 3: AI Generating Report...');
+                break;
+            }
+            break;
+
+          case 'brain1':
+            staticScore = (data['static_score'] ?? 0).toDouble();
+            permissions = List<String>.from(data['permissions'] ?? []);
+            final timeSec = (data['time_sec'] ?? 0).toDouble();
+            onBrain1?.call(staticScore, permissions, timeSec);
+            onProgress?.call(0.35, 'Static Analysis: ${staticScore.toStringAsFixed(1)}%');
+            break;
+
+          case 'brain2':
+            dynamicScore = (data['dynamic_score'] ?? 0).toDouble();
+            final timeSec = (data['time_sec'] ?? 0).toDouble();
+            onBrain2?.call(dynamicScore, timeSec);
+            onProgress?.call(0.55, 'Dynamic Analysis: ${dynamicScore.toStringAsFixed(1)}%');
+            break;
+
+          case 'brain3_context':
+            appBlueprint = Map<String, dynamic>.from(data['app_blueprint'] ?? {});
+            llmPrompt = data['llm_prompt'] ?? '';
+            final timeSec = (data['extract_time_sec'] ?? 0).toDouble();
+            final error = data['error'] as String?;
+            onBrain3Context?.call(appBlueprint, llmPrompt, timeSec, error);
+            onProgress?.call(0.70, 'Blueprint extracted...');
+            break;
+
+          case 'llm_token':
+            final token = data['token'] as String? ?? '';
+            llmBuffer.write(token);
+            onLlmToken?.call(token);
+            break;
+
+          case 'brain3_done':
+            llmAnalysis = llmBuffer.toString();
+            onProgress?.call(0.95, 'AI Analysis complete...');
+            break;
+
+          case 'done':
+            filename = data['filename'] ?? filename;
+            timings = Map<String, dynamic>.from(data['timings'] ?? {});
+            onDone?.call(filename, timings);
+            onProgress?.call(1.0, 'Scan Complete!');
+            break;
+
+          case 'error':
+            final message = data['message'] ?? 'Analysis failed';
+            onError?.call(message);
+            throw Exception(message);
+        }
+      }
+    }
+
+    // Build final result
+    if (llmAnalysis.isEmpty) {
+      llmAnalysis = llmBuffer.toString();
+    }
+
+    return ScanResult(
+      filename: filename,
+      staticScore: staticScore,
+      dynamicScore: dynamicScore,
+      permissions: permissions,
+      llmAnalysis: llmAnalysis,
+      llmPrompt: llmPrompt,
+      appBlueprint: appBlueprint,
+      timings: timings,
+    );
+  }
+
+  /// Analyze a URL for phishing threats.
+  static Future<PhishingResult> checkPhishing(String url) async {
+    try {
+      final response = await http.post(
+        Uri.parse(ApiConfig.phishingEndpoint),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'url': url}),
+      ).timeout(ApiConfig.phishingTimeout);
+
+      if (response.statusCode != 200) {
+        final body = jsonDecode(response.body);
+        throw Exception(body['message'] ?? 'Phishing check failed');
+      }
+
+      final json = jsonDecode(response.body);
+      return PhishingResult.fromJson(json);
+    } catch (e) {
+      // If backend is unreachable, fall back to local heuristic analysis
+      return _localPhishingCheck(url);
+    }
+  }
+
+  /// Local fallback phishing check when backend is unavailable.
+  static PhishingResult _localPhishingCheck(String url) {
+    final lowerUrl = url.toLowerCase();
+    final List<String> flags = [];
+    int score = 0;
+
+    // Check for suspicious keywords
+    const suspiciousKeywords = [
+      'login', 'signin', 'verify', 'update', 'secure', 'account',
+      'bank', 'password', 'credential', 'confirm', 'suspend',
+    ];
+    for (final keyword in suspiciousKeywords) {
+      if (lowerUrl.contains(keyword)) {
+        score += 15;
+        flags.add('Contains suspicious keyword: "$keyword"');
+      }
+    }
+
+    // Check for IP address instead of domain
+    if (RegExp(r'https?://\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}').hasMatch(lowerUrl)) {
+      score += 30;
+      flags.add('Uses raw IP address instead of domain name');
+    }
+
+    // Check for excessive subdomains
+    try {
+      final uri = Uri.parse(url);
+      final parts = uri.host.split('.');
+      if (parts.length > 4) {
+        score += 20;
+        flags.add('Excessive subdomains detected (${parts.length} levels)');
+      }
+    } catch (_) {}
+
+    // Check for non-standard ports
+    try {
+      final uri = Uri.parse(url);
+      if (uri.hasPort && uri.port != 80 && uri.port != 443) {
+        score += 10;
+        flags.add('Uses non-standard port: ${uri.port}');
+      }
+    } catch (_) {}
+
+    // Check for HTTP (not HTTPS)
+    if (lowerUrl.startsWith('http://')) {
+      score += 15;
+      flags.add('No SSL encryption (HTTP only)');
+    }
+
+    // Check for URL shorteners
+    const shorteners = ['bit.ly', 'tinyurl', 'goo.gl', 't.co', 'ow.ly', 'is.gd'];
+    for (final s in shorteners) {
+      if (lowerUrl.contains(s)) {
+        score += 15;
+        flags.add('Uses URL shortener service: $s');
+      }
+    }
+
+    // Check for very long URLs
+    if (url.length > 200) {
+      score += 10;
+      flags.add('Unusually long URL (${url.length} characters)');
+    }
+
+    score = score.clamp(0, 100);
+
+    return PhishingResult(
+      isSafe: score < 40,
+      sslStatus: lowerUrl.startsWith('https://') ? 'Valid (HTTPS)' : 'Missing (HTTP)',
+      domainAge: 'Unknown (offline analysis)',
+      blacklistStatus: 'Not checked (offline)',
+      phishingScore: score,
+      verdict: score >= 70
+          ? 'HIGH RISK — Likely phishing attempt'
+          : score >= 40
+              ? 'SUSPICIOUS — Exercise caution'
+              : 'LOW RISK — Appears legitimate',
+      flags: flags,
+    );
+  }
+}

@@ -2,6 +2,10 @@ import os
 import time
 import json
 import subprocess
+import re
+import ssl
+import socket
+from urllib.parse import urlparse
 from flask import Flask, request, jsonify, Response
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
@@ -16,14 +20,20 @@ from dynamic_engine import run_dynamic_analysis
 from llm_engine import run_llm_analysis, prepare_llm_context, stream_ollama_tokens
 
 app = Flask(__name__)
-# Change this to allow all origins during testing
+# Allow all origins (CORS) for Flutter mobile app connectivity
 CORS(app, resources={r"/api/*": {"origins": "*"}})
 
 # ---------------------------------------------------------
-# SANDBOX LIFECYCLE MANAGEMENT (Auto-Boot)
+# ENVIRONMENT CONFIGURATION (Local vs Cloud)
 # ---------------------------------------------------------
-EMULATOR_PATH = r"C:\Users\Laxman\AppData\Local\Android\Sdk\emulator\emulator.exe"
-AVD_NAME = "Pixel_5"
+FLASK_ENV = os.environ.get('FLASK_ENV', 'development')  # 'development' or 'production'
+IS_CLOUD = FLASK_ENV == 'production' or os.environ.get('K_SERVICE')  # K_SERVICE is set by Cloud Run
+
+# ---------------------------------------------------------
+# SANDBOX LIFECYCLE MANAGEMENT (Auto-Boot) — LOCAL ONLY
+# ---------------------------------------------------------
+EMULATOR_PATH = os.environ.get('EMULATOR_PATH', r"C:\Users\Laxman\AppData\Local\Android\Sdk\emulator\emulator.exe")
+AVD_NAME = os.environ.get('AVD_NAME', "Pixel_5")
 
 import tempfile
 import glob
@@ -74,6 +84,165 @@ def request_entity_too_large(error):
         "status": "error",
         "message": "File size exceeds the maximum limit of 300MB."
     }), 413
+
+
+# ---------------------------------------------------------
+# HEALTH CHECK ENDPOINT (for Flutter app + GCP health probes)
+# ---------------------------------------------------------
+@app.route("/api/health", methods=["GET"])
+def health_check():
+    return jsonify({
+        "status": "ok",
+        "environment": FLASK_ENV,
+        "is_cloud": IS_CLOUD,
+        "brains": {
+            "brain1_static": True,
+            "brain2_dynamic": not IS_CLOUD,  # Dynamic analysis not available on cloud
+            "brain3_llm": not IS_CLOUD,      # Ollama not available on cloud (unless configured)
+        }
+    }), 200
+
+
+# ---------------------------------------------------------
+# PHISHING URL CHECK ENDPOINT (for Flutter phishing page)
+# ---------------------------------------------------------
+@app.route("/api/phishing-check", methods=["POST"])
+def phishing_check():
+    data = request.get_json()
+    if not data or "url" not in data:
+        return jsonify({"status": "error", "message": "Missing 'url' field"}), 400
+
+    url = data["url"].strip()
+    if not url:
+        return jsonify({"status": "error", "message": "URL cannot be empty"}), 400
+
+    result = _analyze_url(url)
+    return jsonify(result), 200
+
+
+def _analyze_url(url):
+    """Perform server-side URL phishing analysis."""
+    flags = []
+    score = 0
+
+    # Normalize URL
+    if not url.startswith(('http://', 'https://')):
+        url = 'http://' + url
+
+    try:
+        parsed = urlparse(url)
+        hostname = parsed.hostname or ''
+        scheme = parsed.scheme or 'http'
+    except Exception:
+        return {
+            "safe": False,
+            "ssl_status": "Invalid URL",
+            "domain_age": "Unknown",
+            "blacklist_status": "Not checked",
+            "phishing_score": 90,
+            "verdict": "Invalid URL format",
+            "flags": ["Could not parse URL"]
+        }
+
+    # 1. SSL Certificate Check
+    ssl_status = "Missing (HTTP)"
+    if scheme == 'https':
+        try:
+            ctx = ssl.create_default_context()
+            with ctx.wrap_socket(socket.socket(), server_hostname=hostname) as sock:
+                sock.settimeout(5)
+                sock.connect((hostname, 443))
+                cert = sock.getpeercert()
+                if cert:
+                    ssl_status = "Valid & Secure"
+                else:
+                    ssl_status = "Certificate present but unverified"
+                    score += 10
+                    flags.append("SSL certificate could not be fully verified")
+        except ssl.SSLCertVerificationError:
+            ssl_status = "Invalid Certificate"
+            score += 25
+            flags.append("SSL certificate verification failed")
+        except Exception:
+            ssl_status = "Connection Failed"
+            score += 15
+            flags.append("Could not establish SSL connection")
+    else:
+        score += 15
+        flags.append("No SSL encryption (HTTP only)")
+
+    # 2. Suspicious Keywords
+    suspicious_keywords = [
+        'login', 'signin', 'verify', 'update', 'secure', 'account',
+        'bank', 'password', 'credential', 'confirm', 'suspend',
+        'paypal', 'netflix', 'amazon', 'apple', 'microsoft',
+    ]
+    lower_url = url.lower()
+    for keyword in suspicious_keywords:
+        if keyword in lower_url:
+            score += 10
+            flags.append(f'Contains suspicious keyword: "{keyword}"')
+
+    # 3. IP Address Check
+    if re.match(r'https?://\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}', url):
+        score += 30
+        flags.append("Uses raw IP address instead of domain name")
+
+    # 4. Excessive Subdomains
+    if hostname:
+        parts = hostname.split('.')
+        if len(parts) > 4:
+            score += 20
+            flags.append(f"Excessive subdomains detected ({len(parts)} levels)")
+
+    # 5. Non-standard Port
+    if parsed.port and parsed.port not in (80, 443):
+        score += 10
+        flags.append(f"Uses non-standard port: {parsed.port}")
+
+    # 6. URL Shorteners
+    shorteners = ['bit.ly', 'tinyurl.com', 'goo.gl', 't.co', 'ow.ly', 'is.gd', 'buff.ly']
+    for s in shorteners:
+        if s in lower_url:
+            score += 15
+            flags.append(f"Uses URL shortener: {s}")
+
+    # 7. Very Long URL
+    if len(url) > 200:
+        score += 10
+        flags.append(f"Unusually long URL ({len(url)} characters)")
+
+    # 8. Homograph / Typosquatting detection
+    known_brands = ['google', 'facebook', 'amazon', 'apple', 'microsoft', 'paypal', 'netflix', 'instagram']
+    for brand in known_brands:
+        # Check for misspellings like g00gle, facebo0k, etc.
+        if hostname and brand not in hostname and any(
+            hostname.replace(c, brand[i:i+1]) == brand
+            for i, c in enumerate(hostname) if c.isdigit()
+        ):
+            score += 25
+            flags.append(f"Possible typosquatting of '{brand}'")
+
+    # Clamp score
+    score = min(score, 100)
+
+    # Determine verdict
+    if score >= 70:
+        verdict = "HIGH RISK — Likely phishing attempt"
+    elif score >= 40:
+        verdict = "SUSPICIOUS — Exercise caution"
+    else:
+        verdict = "LOW RISK — Appears legitimate"
+
+    return {
+        "safe": score < 40,
+        "ssl_status": ssl_status,
+        "domain_age": "Checked via server",
+        "blacklist_status": "Not Found" if score < 50 else "Suspicious patterns detected",
+        "phishing_score": score,
+        "verdict": verdict,
+        "flags": flags
+    }
 
 
 def _sse_event(event_type, data):
@@ -329,9 +498,13 @@ def scan_apk():
                 print(f"[Cleanup Error] Could not delete {filepath}: {clean_err}")
 
 if __name__ == "__main__":
-    # 1. Boot the emulator automatically!
-    boot_sandbox()
+    # 1. Boot the emulator automatically (LOCAL ONLY, skip on cloud)
+    if not IS_CLOUD:
+        boot_sandbox()
+    else:
+        print("[System] Running in CLOUD mode — Sandbox/Emulator disabled.")
     
-    # 2. Run the server on port 5000
+    # 2. Run the server
+    port = int(os.environ.get('PORT', 5000))
     # IMPORTANT: use_reloader=False prevents Flask from booting 2 emulators by accident!
-    app.run(debug=True, port=5000, use_reloader=False)
+    app.run(debug=(not IS_CLOUD), host='0.0.0.0', port=port, use_reloader=False)

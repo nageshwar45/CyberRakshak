@@ -71,7 +71,7 @@ class _AppGuideOverlayState extends State<AppGuideOverlay> with TickerProviderSt
     ];
 
     return Scaffold(
-      backgroundColor: Colors.black.withOpacity(0.92),
+      backgroundColor: Colors.black.withValues(alpha: 0.92),
       body: Stack(
         children: [
           PageView.builder(
@@ -138,7 +138,7 @@ class _AppGuideOverlayState extends State<AppGuideOverlay> with TickerProviderSt
                           step['desc'],
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: Colors.white.withOpacity(0.75), 
+                            color: Colors.white.withValues(alpha: 0.75), 
                             fontSize: 17, 
                             height: 1.6,
                             fontWeight: FontWeight.w400,
@@ -205,7 +205,7 @@ class _AppGuideOverlayState extends State<AppGuideOverlay> with TickerProviderSt
                         borderRadius: BorderRadius.circular(30),
                         boxShadow: [
                           BoxShadow(
-                            color: theme.primaryColor.withOpacity(0.4),
+                            color: theme.primaryColor.withValues(alpha: 0.4),
                             blurRadius: 15,
                             offset: const Offset(0, 5),
                           ),
@@ -231,7 +231,7 @@ class _AppGuideOverlayState extends State<AppGuideOverlay> with TickerProviderSt
               child: TextButton(
                 onPressed: () => widget.onFinish(context),
                 style: TextButton.styleFrom(
-                  backgroundColor: Colors.white.withOpacity(0.05),
+                  backgroundColor: Colors.white.withValues(alpha: 0.05),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                 ),

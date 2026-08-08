@@ -128,7 +128,7 @@ class _SettingsPageState extends State<SettingsPage> {
             onTap: () => Navigator.pop(context),
             child: Container(
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.8),
+                color: Colors.white.withValues(alpha: 0.8),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Icon(Icons.arrow_back_ios_new_rounded, color: Color(0xFF081B3A), size: 20),
@@ -188,14 +188,14 @@ class _SettingsPageState extends State<SettingsPage> {
           padding: const EdgeInsets.only(left: 10, bottom: 12),
           child: Text(
             title,
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: const Color(0xFF081B3A).withOpacity(0.6)),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: const Color(0xFF081B3A).withValues(alpha: 0.6)),
           ),
         ),
         Container(
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(24),
-            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10, offset: const Offset(0, 4))],
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, 4))],
           ),
           child: Column(children: items),
         ),

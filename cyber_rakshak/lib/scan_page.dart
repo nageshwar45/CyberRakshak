@@ -3,12 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'dart:io';
-import 'dart:math';
 import 'history_page.dart';
 import 'utils.dart';
 import 'localization.dart';
 import 'animated_button.dart';
 import 'entrance_fader.dart';
+import 'api_service.dart';
+import 'scan_history_service.dart';
 
 class ScanPage extends StatefulWidget {
   const ScanPage({super.key});
@@ -23,6 +24,11 @@ class _ScanPageState extends State<ScanPage> {
   double _scanProgress = 0.0;
   bool _showReport = false;
   String _currentStatus = "";
+
+  // Real scan results from the backend
+  ScanResult? _scanResult;
+  String _llmStreamText = '';
+  String? _errorMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +46,7 @@ class _ScanPageState extends State<ScanPage> {
             onTap: () => Navigator.pop(context),
             child: Container(
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF12151C).withOpacity(0.8) : Colors.white.withOpacity(0.8),
+                color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.8),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(Icons.arrow_back_ios_new_rounded, color: isDark ? Colors.white : const Color(0xFF081B3A), size: 20),
@@ -81,6 +87,24 @@ class _ScanPageState extends State<ScanPage> {
                   ),
                   const SizedBox(height: 20),
                   EntranceFader(delay: const Duration(milliseconds: 500), child: _buildScanResults(isDark, s)),
+                  // Show LLM Analysis section if we have results
+                  if (_scanResult != null && _scanResult!.llmAnalysis.isNotEmpty) ...[
+                    const SizedBox(height: 25),
+                    EntranceFader(
+                      delay: const Duration(milliseconds: 600),
+                      child: _buildLlmAnalysisCard(isDark, s),
+                    ),
+                  ],
+                  // Show streaming LLM text during scan
+                  if (_isScanning && _llmStreamText.isNotEmpty) ...[
+                    const SizedBox(height: 25),
+                    _buildLlmStreamingCard(isDark),
+                  ],
+                  // Show error message if scan failed
+                  if (_errorMessage != null) ...[
+                    const SizedBox(height: 25),
+                    _buildErrorCard(isDark),
+                  ],
                   const SizedBox(height: 40),
                   EntranceFader(
                     delay: const Duration(milliseconds: 700),
@@ -100,63 +124,155 @@ class _ScanPageState extends State<ScanPage> {
     );
   }
 
-  Widget _buildScanningOverlay(bool isDark, S s) {
-    final primaryColor = Theme.of(context).primaryColor;
+  Widget _buildLlmStreamingCard(bool isDark) {
     return Container(
-      color: (isDark ? Colors.black : Colors.white).withOpacity(0.95),
       width: double.infinity,
-      height: double.infinity,
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                SizedBox(
-                  width: 160, height: 160,
-                  child: CircularProgressIndicator(
-                    value: _scanProgress,
-                    strokeWidth: 10,
-                    color: primaryColor,
-                    backgroundColor: primaryColor.withOpacity(0.1),
-                    strokeCap: StrokeCap.round,
-                  ),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C) : Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.2)),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 15, offset: const Offset(0, 8)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.auto_awesome_rounded, color: Colors.blueAccent, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'AI Analysis (Live)',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)),
+              ),
+              const Spacer(),
+              SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.blueAccent.withValues(alpha: 0.5))),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _llmStreamText,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.5,
+              color: isDark ? Colors.white70 : Colors.black87,
+              fontFamily: 'monospace',
+            ),
+            maxLines: 15,
+            overflow: TextOverflow.fade,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLlmAnalysisCard(bool isDark, S s) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C) : Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.15)),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 15, offset: const Offset(0, 8)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.blueAccent.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: primaryColor.withOpacity(0.1),
-                  ),
-                  child: Icon(Icons.cloud_upload_rounded, size: 60, color: primaryColor),
+                child: const Icon(Icons.psychology_rounded, color: Colors.blueAccent, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'AI Threat Intelligence',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)),
+                    ),
+                    Text(
+                      'Powered by LLM Analysis',
+                      style: TextStyle(fontSize: 10, color: Colors.grey[600]),
+                    ),
+                  ],
                 ),
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: isDark ? Colors.black.withValues(alpha: 0.2) : const Color(0xFFF8FAFF),
+              borderRadius: BorderRadius.circular(16),
             ),
-            const SizedBox(height: 50),
-            Text(
-              "${s.analyzingFile} $_scanningFileName",
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: isDark ? Colors.white70 : Colors.black54),
-              textAlign: TextAlign.center,
+            child: SelectableText(
+              _scanResult!.llmAnalysis,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.6,
+                color: isDark ? Colors.white70 : Colors.black87,
+                fontFamily: 'monospace',
+              ),
             ),
-            const SizedBox(height: 15),
-            Text(
-              _currentStatus,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              "${(_scanProgress * 100).toInt()}% ${s.scanComplete}",
-              style: TextStyle(fontSize: 16, color: primaryColor, fontWeight: FontWeight.w900, fontFamily: 'monospace'),
-            ),
-          ],
-        ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorCard(bool isDark) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C) : Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.redAccent.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        children: [
+          const Icon(Icons.error_outline_rounded, color: Colors.redAccent, size: 40),
+          const SizedBox(height: 12),
+          Text(
+            'Scan Failed',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _errorMessage ?? 'An unknown error occurred',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12, color: Colors.grey, height: 1.4),
+          ),
+          const SizedBox(height: 16),
+          TextButton(
+            onPressed: () => setState(() => _errorMessage = null),
+            child: const Text('DISMISS', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildReportModal(bool isDark, S s) {
+    final result = _scanResult;
+    final bool isThreat = result != null && result.isThreat;
+    final Color statusColor = isThreat ? const Color(0xFFF44336) : const Color(0xFF4CAF50);
+    final IconData statusIcon = isThreat ? Icons.gpp_maybe_rounded : Icons.verified_user_rounded;
+
     return Container(
       color: Colors.black87,
       width: double.infinity,
@@ -172,50 +288,81 @@ class _ScanPageState extends State<ScanPage> {
               borderRadius: BorderRadius.circular(35),
               boxShadow: [BoxShadow(color: Colors.black54, blurRadius: 20)],
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF4CAF50).withOpacity(0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.verified_user_rounded, color: Color(0xFF4CAF50), size: 48),
-                ),
-                const SizedBox(height: 25),
-                Text(
-                  s.scanResultClean,
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  s.noMaliciousSigs,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.grey, fontSize: 14, height: 1.4),
-                ),
-                const SizedBox(height: 30),
-                const Divider(),
-                const SizedBox(height: 10),
-                _buildReportItem(s.staticAnalysis, "${s.passed} (98/100)", Icons.check_circle_outline, const Color(0xFF4CAF50)),
-                _buildReportItem(s.dynamicAnalysis, "${s.passed} (95/100)", Icons.check_circle_outline, const Color(0xFF4CAF50)),
-                _buildReportItem(s.permissions, "${s.normal} (3)", Icons.info_outline, const Color(0xFF3FA9F5)),
-                const SizedBox(height: 35),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: () => setState(() => _showReport = false),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF4CAF50),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 18),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                      elevation: 5,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.1),
+                      shape: BoxShape.circle,
                     ),
-                    child: Text(s.done, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, letterSpacing: 1)),
+                    child: Icon(statusIcon, color: statusColor, size: 48),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 25),
+                  Text(
+                    isThreat ? 'Threat Detected!' : s.scanResultClean,
+                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    isThreat
+                        ? 'This APK shows signs of malicious behavior. Immediate removal recommended.'
+                        : s.noMaliciousSigs,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.grey, fontSize: 14, height: 1.4),
+                  ),
+                  const SizedBox(height: 30),
+                  const Divider(),
+                  const SizedBox(height: 10),
+                  // Real scores from backend
+                  _buildReportItem(
+                    s.staticAnalysis,
+                    result != null ? '${result.staticScore.toStringAsFixed(1)}/100' : '-- /100',
+                    Icons.check_circle_outline,
+                    result != null && result.staticScore >= 50 ? const Color(0xFFF44336) : const Color(0xFF4CAF50),
+                  ),
+                  _buildReportItem(
+                    s.dynamicAnalysis,
+                    result != null ? '${result.dynamicScore.toStringAsFixed(1)}/100' : '-- /100',
+                    Icons.check_circle_outline,
+                    result != null && result.dynamicScore >= 50 ? const Color(0xFFF44336) : const Color(0xFF4CAF50),
+                  ),
+                  _buildReportItem(
+                    s.permissions,
+                    result != null ? '${result.permissions.length} found' : '0',
+                    Icons.info_outline,
+                    const Color(0xFF3FA9F5),
+                  ),
+                  if (result != null && result.timings.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    const Divider(),
+                    const SizedBox(height: 5),
+                    _buildReportItem(
+                      'Total Time',
+                      '${result.timings['total_sec'] ?? '—'}s',
+                      Icons.timer_outlined,
+                      Colors.grey,
+                    ),
+                  ],
+                  const SizedBox(height: 35),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () => setState(() => _showReport = false),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: statusColor,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 18),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                        elevation: 5,
+                      ),
+                      child: Text(s.done, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, letterSpacing: 1)),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -251,15 +398,15 @@ class _ScanPageState extends State<ScanPage> {
         boxShadow: [
           BoxShadow(
             color: _isScanning 
-              ? primaryColor.withOpacity(0.2) 
-              : const Color(0xFF3FA9F5).withOpacity(0.1), 
+              ? primaryColor.withValues(alpha: 0.2) 
+              : const Color(0xFF3FA9F5).withValues(alpha: 0.1), 
             blurRadius: 30, 
             offset: const Offset(0, 15)
           ),
-          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 5)),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 5)),
         ],
         border: Border.all(
-          color: _isScanning ? primaryColor.withOpacity(0.5) : (isDark ? Colors.white.withOpacity(0.05) : Colors.white), 
+          color: _isScanning ? primaryColor.withValues(alpha: 0.5) : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white), 
           width: 1.5
         ),
       ),
@@ -280,7 +427,7 @@ class _ScanPageState extends State<ScanPage> {
                 child: LinearProgressIndicator(
                   value: _scanProgress,
                   minHeight: 8,
-                  backgroundColor: primaryColor.withOpacity(0.1),
+                  backgroundColor: primaryColor.withValues(alpha: 0.1),
                   valueColor: AlwaysStoppedAnimation<Color>(primaryColor),
                 ),
               ),
@@ -295,7 +442,7 @@ class _ScanPageState extends State<ScanPage> {
               Container(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF4CAF50).withOpacity(0.1),
+                  color: const Color(0xFF4CAF50).withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.cloud_upload_rounded, color: Color(0xFF4CAF50), size: 54),
@@ -333,7 +480,7 @@ class _ScanPageState extends State<ScanPage> {
             children: [
               Container(
                 width: 50, height: 5,
-                decoration: BoxDecoration(color: Colors.grey.withOpacity(0.2), borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(10)),
               ),
               const SizedBox(height: 25),
               Text(
@@ -360,15 +507,15 @@ class _ScanPageState extends State<ScanPage> {
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: isDark ? Colors.black.withOpacity(0.2) : const Color(0xFFF8FAFF),
+            color: isDark ? Colors.black.withValues(alpha: 0.2) : const Color(0xFFF8FAFF),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: isDark ? Colors.white.withOpacity(0.05) : Colors.white, width: 1),
+            border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white, width: 1),
           ),
           child: Row(
             children: [
               Container(
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(14)),
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14)),
                 child: Icon(icon, color: color, size: 24),
               ),
               const SizedBox(width: 18),
@@ -391,11 +538,24 @@ class _ScanPageState extends State<ScanPage> {
   }
 
   Widget _buildScanResults(bool isDark, S s) {
+    final result = _scanResult;
     return Row(
       children: [
-        Expanded(child: _buildScoreCard(s.staticScore, "-- /100", Icons.psychology_rounded, const Color(0xFF3FA9F5), isDark)),
+        Expanded(child: _buildScoreCard(
+          s.staticScore,
+          result != null ? "${result.staticScore.toStringAsFixed(1)} /100" : "-- /100",
+          Icons.psychology_rounded,
+          result != null && result.staticScore >= 50 ? const Color(0xFFF44336) : const Color(0xFF3FA9F5),
+          isDark,
+        )),
         const SizedBox(width: 15),
-        Expanded(child: _buildScoreCard(s.dynamicScore, "-- /100", Icons.biotech_rounded, const Color(0xFF4CAF50), isDark)),
+        Expanded(child: _buildScoreCard(
+          s.dynamicScore,
+          result != null ? "${result.dynamicScore.toStringAsFixed(1)} /100" : "-- /100",
+          Icons.biotech_rounded,
+          result != null && result.dynamicScore >= 50 ? const Color(0xFFF44336) : const Color(0xFF4CAF50),
+          isDark,
+        )),
       ],
     );
   }
@@ -407,16 +567,16 @@ class _ScanPageState extends State<ScanPage> {
         color: isDark ? const Color(0xFF12151C) : Colors.white,
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 15, offset: const Offset(0, 8)),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 15, offset: const Offset(0, 8)),
         ],
-        border: Border.all(color: isDark ? Colors.white.withOpacity(0.05) : Colors.transparent),
+        border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.transparent),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14)),
             child: Icon(icon, color: color, size: 26),
           ),
           const SizedBox(height: 18),
@@ -434,7 +594,7 @@ class _ScanPageState extends State<ScanPage> {
       padding: const EdgeInsets.symmetric(vertical: 18),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF4CAF50).withOpacity(0.3), width: 1.5),
+        border: Border.all(color: const Color(0xFF4CAF50).withValues(alpha: 0.3), width: 1.5),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -466,9 +626,10 @@ class _ScanPageState extends State<ScanPage> {
       );
 
       if (result != null && result.files.single.path != null) {
+        String filePath = result.files.single.path!;
         String fileName = result.files.single.name;
         if (!context.mounted) return;
-        _startSmartSimulation(fileName, s);
+        _startRealScan(filePath, fileName, s);
       }
     } catch (e) {
       if (!context.mounted) return;
@@ -476,55 +637,108 @@ class _ScanPageState extends State<ScanPage> {
     }
   }
 
-  void _startSmartSimulation(String fileName, S s) async {
-    // Reset state and show progress immediately in the card
+  /// Connects to the Flask backend via SSE streaming for real APK analysis.
+  void _startRealScan(String filePath, String fileName, S s) async {
+    // Reset state
     setState(() {
       _isScanning = true;
       _scanningFileName = fileName;
       _scanProgress = 0.0;
       _currentStatus = s.scanStatusConn;
+      _scanResult = null;
+      _llmStreamText = '';
+      _errorMessage = null;
     });
 
-    final random = Random();
+    try {
+      final result = await ApiService.scanApkStream(
+        filePath: filePath,
+        onProgress: (progress, status) {
+          if (!mounted) return;
+          setState(() {
+            _scanProgress = progress;
+            _currentStatus = status;
+          });
+        },
+        onPhase: (phase, message) {
+          if (!mounted) return;
+          setState(() => _currentStatus = message);
+        },
+        onBrain1: (staticScore, permissions, timeSec) {
+          if (!mounted) return;
+          setState(() {
+            _scanResult = ScanResult(
+              filename: fileName,
+              staticScore: staticScore,
+              dynamicScore: _scanResult?.dynamicScore ?? 0,
+              permissions: permissions,
+              llmAnalysis: _scanResult?.llmAnalysis ?? '',
+            );
+          });
+        },
+        onBrain2: (dynamicScore, timeSec) {
+          if (!mounted) return;
+          setState(() {
+            _scanResult = ScanResult(
+              filename: fileName,
+              staticScore: _scanResult?.staticScore ?? 0,
+              dynamicScore: dynamicScore,
+              permissions: _scanResult?.permissions ?? [],
+              llmAnalysis: _scanResult?.llmAnalysis ?? '',
+            );
+          });
+        },
+        onBrain3Context: (blueprint, prompt, timeSec, error) {
+          if (!mounted) return;
+          if (error != null) {
+            setState(() => _currentStatus = 'LLM extraction issue: $error');
+          }
+        },
+        onLlmToken: (token) {
+          if (!mounted) return;
+          setState(() => _llmStreamText += token);
+        },
+        onDone: (filename, timings) {
+          // Final result assembly is handled below
+        },
+        onError: (message) {
+          if (!mounted) return;
+          setState(() {
+            _errorMessage = message;
+            _isScanning = false;
+          });
+        },
+      );
 
-    // Stage 1: Connecting (0-15%)
-    for (int i = 0; i <= 15; i++) {
-      await Future.delayed(Duration(milliseconds: 50 + random.nextInt(100)));
       if (!mounted) return;
-      setState(() => _scanProgress = i / 100);
-    }
 
-    // Stage 2: Uploading (15-80%) - Mimic network traffic with variable speed
-    setState(() => _currentStatus = s.scanStatusUpload);
-    for (int i = 16; i <= 80; i++) {
-      // Occasional "network jitters" (longer pauses)
-      int delay = random.nextInt(10) == 5 ? 400 : 40 + random.nextInt(80);
-      await Future.delayed(Duration(milliseconds: delay));
+      // Save to history
+      await ScanHistoryService.saveScanResult(result);
+
+      setState(() {
+        _scanResult = result;
+        _isScanning = false;
+        _showReport = true;
+        _llmStreamText = '';
+      });
+
+    } catch (e) {
       if (!mounted) return;
-      setState(() => _scanProgress = i / 100);
-    }
+      setState(() {
+        _isScanning = false;
+        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      });
 
-    // Stage 3: AI Analysis (80-95%)
-    setState(() => _currentStatus = s.scanStatusAnalytic);
-    for (int i = 81; i <= 95; i++) {
-      await Future.delayed(const Duration(milliseconds: 150));
-      if (!mounted) return;
-      setState(() => _scanProgress = i / 100);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Scan failed: ${e.toString().replaceFirst("Exception: ", "")}'),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        );
+      }
     }
-
-    // Stage 4: Finalizing (95-100%)
-    setState(() => _currentStatus = s.scanStatusFinal);
-    for (int i = 96; i <= 100; i++) {
-      await Future.delayed(const Duration(milliseconds: 200));
-      if (!mounted) return;
-      setState(() => _scanProgress = i / 100);
-    }
-
-    await Future.delayed(const Duration(milliseconds: 500));
-    if (!mounted) return;
-    setState(() {
-      _isScanning = false;
-      _showReport = true;
-    });
   }
 }

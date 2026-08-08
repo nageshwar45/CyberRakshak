@@ -29,7 +29,7 @@ class GenericInfoPage extends StatelessWidget {
           padding: const EdgeInsets.all(8.0),
           child: Container(
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF12151C).withOpacity(0.8) : Colors.white.withOpacity(0.8),
+              color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.8),
               borderRadius: BorderRadius.circular(12),
             ),
             child: IconButton(
@@ -67,7 +67,7 @@ class GenericInfoPage extends StatelessWidget {
                       color: isDark ? const Color(0xFF12151C) : Colors.white,
                       borderRadius: BorderRadius.circular(30),
                       boxShadow: [
-                        BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 15, offset: const Offset(0, 5)),
+                        BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 15, offset: const Offset(0, 5)),
                       ],
                     ),
                     child: Column(
@@ -77,7 +77,7 @@ class GenericInfoPage extends StatelessWidget {
                           child: Container(
                             padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF4CAF50).withOpacity(0.1),
+                              color: const Color(0xFF4CAF50).withValues(alpha: 0.1),
                               shape: BoxShape.circle,
                             ),
                             child: Icon(icon, color: const Color(0xFF4CAF50), size: 40),
