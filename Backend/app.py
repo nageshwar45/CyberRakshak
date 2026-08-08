@@ -1,7 +1,8 @@
 import os
 import time
+import json
 import subprocess
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, Response
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 
@@ -12,7 +13,7 @@ from static_engine import run_static_analysis
 from dynamic_engine import run_dynamic_analysis
 
 # Import LLM engine (Brain 3: Universal Framework Extractor / Ollama gemma4:12b)
-from llm_engine import run_llm_analysis
+from llm_engine import run_llm_analysis, prepare_llm_context, stream_ollama_tokens
 
 app = Flask(__name__)
 # Change this to allow all origins during testing
@@ -24,9 +25,24 @@ CORS(app, resources={r"/api/*": {"origins": "*"}})
 EMULATOR_PATH = r"C:\Users\Laxman\AppData\Local\Android\Sdk\emulator\emulator.exe"
 AVD_NAME = "Pixel_5"
 
+import tempfile
+import glob
+import shutil
+
 def boot_sandbox():
     print(f"\n[System] Initiating CyberRakshak Sandbox...")
-    print(f"[System] Booting {AVD_NAME} in headless mode...")
+    
+    # 1. Hard cleanup of orphaned extraction folders from crashed runs
+    print(f"[System] Sweeping host temp directories for orphaned extraction files...")
+    temp_dir = tempfile.gettempdir()
+    for pattern in ["cyberrak_apktool_*", "cyberrak_jadx_*"]:
+        for path in glob.glob(os.path.join(temp_dir, pattern)):
+            try:
+                shutil.rmtree(path, ignore_errors=True)
+            except Exception:
+                pass
+
+    print(f"[System] Booting {AVD_NAME} in sterile headless mode (Fast Boot)...")
     try:
         # Popen runs the emulator in the background so Flask can still start!
         subprocess.Popen([
@@ -35,9 +51,8 @@ def boot_sandbox():
             "-no-window", 
             "-no-audio"
         ])
-        print("[System] Emulator booting. Giving Android 30 seconds to warm up...")
-        # We pause Flask for 30 seconds to ensure the virtual phone is fully turned on 
-        time.sleep(30)
+        print("[System] Emulator booting. Giving Android 45 seconds to warm up...")
+        time.sleep(45)
         print("[System] Sandbox is WARM and READY for detonation.\n")
     except Exception as e:
         print(f"[System Error] Failed to boot emulator: {e}")
@@ -60,6 +75,147 @@ def request_entity_too_large(error):
         "message": "File size exceeds the maximum limit of 300MB."
     }), 413
 
+
+def _sse_event(event_type, data):
+    """Format a Server-Sent Event string."""
+    payload = json.dumps(data, ensure_ascii=False)
+    return f"event: {event_type}\ndata: {payload}\n\n"
+
+
+# ---------------------------------------------------------
+# SSE STREAMING SCAN ENDPOINT
+# This is the primary endpoint used by the frontend.
+# It streams results progressively as each Brain completes.
+# ---------------------------------------------------------
+@app.route("/api/scan-stream", methods=["POST"])
+def scan_apk_stream():
+    # 1. Validation Checks
+    if "file" not in request.files:
+        return jsonify({"status": "error", "message": "No file uploaded"}), 400
+
+    file = request.files["file"]
+    if file.filename == "":
+        return jsonify({"status": "error", "message": "No file selected"}), 400
+
+    if not file.filename.lower().endswith(".apk"):
+        return jsonify({"status": "error", "message": "Only APK files are allowed"}), 400
+
+    # 2. Save the APK safely
+    filename = secure_filename(file.filename)
+    filepath = os.path.join(app.config["UPLOAD_FOLDER"], filename)
+    file.save(filepath)
+
+    def generate():
+        """Generator that yields SSE events as each Brain completes."""
+        try:
+            start_total = time.time()
+
+            # === Brain 1: Static Analysis ===
+            yield _sse_event("phase", {"phase": "brain1", "message": "Running Brain 1: Static Analysis..."})
+            t0 = time.time()
+            static_score, extracted_permissions = run_static_analysis(filepath)
+            time_static = time.time() - t0
+
+            yield _sse_event("brain1", {
+                "static_score": static_score,
+                "permissions": extracted_permissions,
+                "time_sec": round(time_static, 2),
+            })
+
+            # === Brain 2: Dynamic Analysis ===
+            yield _sse_event("phase", {"phase": "brain2", "message": "Running Brain 2: Dynamic Sandbox Detonation..."})
+            t1 = time.time()
+            dynamic_result = run_dynamic_analysis(filepath)
+            dynamic_score = dynamic_result.get("dynamic_score", 0.0)
+            time_dynamic = time.time() - t1
+
+            yield _sse_event("brain2", {
+                "dynamic_score": round(dynamic_score, 2),
+                "time_sec": round(time_dynamic, 2),
+            })
+
+            # === Brain 3: LLM Extraction (prompt + blueprint) ===
+            yield _sse_event("phase", {"phase": "brain3_extract", "message": "Running Brain 3: Extracting APK Blueprint..."})
+            t2 = time.time()
+            llm_context = prepare_llm_context(filepath, static_score=static_score, dynamic_score=dynamic_score)
+            time_extract = time.time() - t2
+
+            app_blueprint = llm_context.get("app_blueprint", {})
+            prompt = llm_context.get("prompt", "")
+            extract_error = llm_context.get("error")
+
+            # Send blueprint + prompt immediately (user sees UI blueprint while LLM thinks)
+            yield _sse_event("brain3_context", {
+                "app_blueprint": app_blueprint,
+                "llm_prompt": prompt,
+                "extract_time_sec": round(time_extract, 2),
+                "error": extract_error,
+            })
+
+            # === Brain 3: LLM Streaming (token by token like ChatGPT) ===
+            if prompt and not extract_error:
+                yield _sse_event("phase", {"phase": "brain3_stream", "message": "Brain 3: Generating LLM threat analysis..."})
+                t3 = time.time()
+
+                for token in stream_ollama_tokens(prompt):
+                    yield _sse_event("llm_token", {"token": token})
+
+                time_llm = time.time() - t3
+                yield _sse_event("brain3_done", {"time_sec": round(time_llm, 2)})
+            elif extract_error:
+                yield _sse_event("llm_token", {"token": extract_error})
+                yield _sse_event("brain3_done", {"time_sec": 0})
+
+            # === Final Summary ===
+            time_total = time.time() - start_total
+            print("\n" + "="*50)
+            print("========== EXECUTION TIMING SUMMARY ==========")
+            print("="*50)
+            print(f"Brain 1 (Static Analysis):  {time_static:.2f} seconds")
+            print(f"Brain 2 (Dynamic Analysis): {time_dynamic:.2f} seconds")
+            print(f"Brain 3 (LLM Extraction):   {time_extract:.2f} seconds")
+            if prompt and not extract_error:
+                print(f"Brain 3 (LLM Generation):   {time_llm:.2f} seconds")
+            print(f"Total Processing Time:      {time_total:.2f} seconds")
+            print("="*50 + "\n")
+
+            yield _sse_event("done", {
+                "filename": filename,
+                "timings": {
+                    "static_analysis_sec": round(time_static, 2),
+                    "dynamic_analysis_sec": round(time_dynamic, 2),
+                    "llm_analysis_sec": round(time_extract + (time_llm if prompt and not extract_error else 0), 2),
+                    "total_sec": round(time_total, 2),
+                },
+            })
+
+        except Exception as e:
+            print(f"[Backend Error] Stream scan failed: {e}")
+            yield _sse_event("error", {"message": f"Analysis failed: {str(e)}"})
+
+        finally:
+            # Garbage collection
+            if os.path.exists(filepath):
+                try:
+                    os.remove(filepath)
+                    print(f"[Cleanup] Deleted temporary file: {filepath}")
+                except Exception as clean_err:
+                    print(f"[Cleanup Error] Could not delete {filepath}: {clean_err}")
+
+    return Response(
+        generate(),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",  # Disable nginx buffering
+            "Connection": "keep-alive",
+        },
+    )
+
+
+# ---------------------------------------------------------
+# LEGACY NON-STREAMING ENDPOINT (kept for backward compatibility)
+# ---------------------------------------------------------
 @app.route("/api/scan", methods=["POST"])
 def scan_apk():
     # 1. Validation Checks
@@ -89,16 +245,38 @@ def scan_apk():
     file.save(filepath)
 
     try:
+        start_total = time.time()
+        
         # 3. Brain 1: Execute Real Static Analysis
-        # Returns: (calculated_score_percentage, list_of_extracted_permissions)
+        t0 = time.time()
         static_score, extracted_permissions = run_static_analysis(filepath)
+        t1 = time.time()
+        time_static = t1 - t0
 
         # 4. Brain 2: Execute Dynamic Analysis Blueprint
+        t2 = time.time()
         dynamic_result = run_dynamic_analysis(filepath)
         dynamic_score = dynamic_result.get("dynamic_score", 92.4)
+        t3 = time.time()
+        time_dynamic = t3 - t2
 
         # 5. Brain 3: Execute LLM Threat Intelligence (Ollama gemma4:12b)
-        llm_res = run_llm_analysis(filepath)
+        t4 = time.time()
+        llm_res = run_llm_analysis(filepath, static_score=static_score, dynamic_score=dynamic_score)
+        t5 = time.time()
+        time_llm = t5 - t4
+        
+        time_total = time.time() - start_total
+        
+        print("\n" + "="*50)
+        print("========== EXECUTION TIMING SUMMARY ==========")
+        print("="*50)
+        print(f"Brain 1 (Static Analysis):  {time_static:.2f} seconds")
+        print(f"Brain 2 (Dynamic Analysis): {time_dynamic:.2f} seconds")
+        print(f"Brain 3 (LLM Analysis):     {time_llm:.2f} seconds")
+        print(f"Total Processing Time:      {time_total:.2f} seconds")
+        print("="*50 + "\n")
+
         if isinstance(llm_res, dict):
             llm_summary = llm_res.get("summary", "")
             llm_prompt = llm_res.get("prompt", "")
@@ -121,7 +299,13 @@ def scan_apk():
             "llm_analysis": llm_summary,
             "llm_summary": llm_summary,
             "llm_prompt": llm_prompt,
-            "app_blueprint": app_blueprint
+            "app_blueprint": app_blueprint,
+            "timings": {
+                "static_analysis_sec": round(time_static, 2),
+                "dynamic_analysis_sec": round(time_dynamic, 2),
+                "llm_analysis_sec": round(time_llm, 2),
+                "total_sec": round(time_total, 2)
+            }
         }), 200
 
     except Exception as e:

@@ -31,61 +31,15 @@ FEATURES_PATH = os.path.join(MODELS_DIR, 'kronodroid_feature_columns.joblib')
 def ensure_emulator_alive():
     print("\n[System] Verifying Sandbox integrity before detonation...")
     try:
-        # Check active ADB devices
-        subprocess.run([ADB_PATH, "root"], capture_output=True, check=False)
-        result = subprocess.run([ADB_PATH, "devices"], capture_output=True, text=True, timeout=10)
-        
-        # Verify if an emulator is online in 'device' mode (not offline)
-        device_online = False
-        for line in result.stdout.splitlines():
-            if "emulator-" in line and "device" in line and "offline" not in line:
-                device_online = True
-                break
-                
-        if not device_online:
-            print("[System Warning] Emulator is offline or not running. Attempting self-healing...")
-            
-            # Kill stale offline emulator processes if present
-            if "emulator-" in result.stdout and "offline" in result.stdout:
-                print("[System] Clearing stale offline emulator process...")
-                subprocess.run(["taskkill", "/F", "/IM", "qemu-system-x86_64-headless.exe"], capture_output=True)
-                subprocess.run(["taskkill", "/F", "/IM", "qemu-system-x86_64.exe"], capture_output=True)
-                subprocess.run(["taskkill", "/F", "/IM", "emulator.exe"], capture_output=True)
-                subprocess.run([ADB_PATH, "kill-server"], capture_output=True)
-                time.sleep(2)
-                subprocess.run([ADB_PATH, "start-server"], capture_output=True)
-                time.sleep(1)
-
-            # Boot emulator if available
-            if os.path.exists(EMULATOR_PATH):
-                print(f"[System] Booting emulator {AVD_NAME}...")
-                subprocess.Popen([
-                    EMULATOR_PATH,
-                    "-avd", AVD_NAME,
-                    "-no-window",
-                    "-no-audio"
-                ])
-                print("[System] Waiting for emulator to respond to ADB...")
-                try:
-                    subprocess.run([ADB_PATH, "wait-for-device"], timeout=45)
-                except subprocess.TimeoutExpired:
-                    print("[System Warning] ADB wait-for-device timed out.")
-                
-                # Poll sys.boot_completed
-                for _ in range(30):
-                    boot_check = subprocess.run([ADB_PATH, "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True)
-                    if "1" in boot_check.stdout:
-                        print("[System] Emulator fully booted!")
-                        break
-                    time.sleep(2)
-            else:
-                print("[System Error] Emulator binary not found!")
-                return False
-
         # Elevate root so we have permissions to attach strace to processes
         subprocess.run([ADB_PATH, "root"], capture_output=True, check=False)
         time.sleep(1)
         subprocess.run([ADB_PATH, "shell", "setenforce", "0"], capture_output=True, check=False)
+        
+        # Clean the entire temporary disk of the emulator so it remains safe & saves space
+        print("[System] Cleaning emulator disk space...")
+        subprocess.run([ADB_PATH, "shell", "rm", "-rf", "/data/local/tmp/*"], capture_output=True, check=False)
+        
         return True
     except Exception as e:
         print(f"[System Error] Health check failed: {e}")
@@ -188,19 +142,71 @@ def run_dynamic_analysis(apk_path: str) -> dict:
     
     try:
         # Step 1: Install with "-r -t -g" flags
-        print(f"[Sandbox] Installing {package_name} with auto-granted permissions...")
-        install_res = subprocess.run([ADB_PATH, "install", "-r", "-t", "-g", apk_path], capture_output=True, text=True, timeout=60)
-        if install_res.returncode != 0 and "Success" not in install_res.stdout:
-            err_msg = install_res.stderr.strip() or install_res.stdout.strip()
-            print(f"[Sandbox Error] Installation failed: {err_msg}")
-            return {"status": "error", "dynamic_score": 0.0, "message": f"APK Install Failed: {err_msg}"}
+        # Dynamic timeout: base 180s + 1s per MB of APK size (handles 300MB+ APKs)
+        apk_size_mb = os.path.getsize(apk_path) / (1024 * 1024)
+        install_timeout = max(180, int(120 + apk_size_mb * 2))  # e.g. 271MB -> 662s
+        print(f"[Sandbox] Installing {package_name} (APK size: {apk_size_mb:.1f} MB, timeout: {install_timeout}s)...")
+
+        install_success = False
+
+        # --- Strategy 1: Direct ADB install (works for most APKs) ---
+        try:
+            install_res = subprocess.run(
+                [ADB_PATH, "install", "-r", "-t", "-g", "-d", apk_path],
+                capture_output=True, text=True, timeout=install_timeout
+            )
+            if install_res.returncode == 0 or "Success" in install_res.stdout:
+                install_success = True
+                print(f"[Sandbox] Direct install succeeded.")
+            else:
+                err_msg = install_res.stderr.strip() or install_res.stdout.strip()
+                print(f"[Sandbox Warning] Direct install failed: {err_msg}. Trying push fallback...")
+        except subprocess.TimeoutExpired:
+            print(f"[Sandbox Warning] Direct install timed out after {install_timeout}s. Trying push fallback...")
+
+        # --- Strategy 2: Push to device + pm install (reliable for very large APKs) ---
+        if not install_success:
+            remote_apk_path = f"/data/local/tmp/{os.path.basename(apk_path)}"
+            push_timeout = max(180, int(apk_size_mb * 3))  # generous push window
+            try:
+                print(f"[Sandbox] Pushing APK to device ({push_timeout}s window)...")
+                push_res = subprocess.run(
+                    [ADB_PATH, "push", apk_path, remote_apk_path],
+                    capture_output=True, text=True, timeout=push_timeout
+                )
+                if push_res.returncode == 0:
+                    print(f"[Sandbox] Push complete. Running on-device pm install...")
+                    pm_res = subprocess.run(
+                        [ADB_PATH, "shell", "pm", "install", "-r", "-t", "-g", "-d", remote_apk_path],
+                        capture_output=True, text=True, timeout=install_timeout
+                    )
+                    if pm_res.returncode == 0 or "Success" in pm_res.stdout:
+                        install_success = True
+                        print(f"[Sandbox] Push+pm install succeeded.")
+                    else:
+                        pm_err = pm_res.stderr.strip() or pm_res.stdout.strip()
+                        print(f"[Sandbox Error] pm install failed: {pm_err}")
+                else:
+                    print(f"[Sandbox Error] ADB push failed: {push_res.stderr.strip()}")
+            except subprocess.TimeoutExpired:
+                print(f"[Sandbox Error] Push/pm install timed out.")
+            finally:
+                # Clean up the pushed APK from device regardless
+                subprocess.run([ADB_PATH, "shell", "rm", "-f", remote_apk_path], capture_output=True, timeout=10)
+
+        if not install_success:
+            print(f"[Sandbox Error] All installation strategies exhausted for {package_name}.")
+            return {"status": "error", "dynamic_score": 0.0, "message": f"APK Install Failed - all strategies exhausted ({apk_size_mb:.0f}MB file)"}
         
         # Step 2: Launch the main activity or trigger launcher event
         print(f"[Sandbox] Launching {package_name} (Activity: {main_activity or 'Launcher'})...")
-        if main_activity:
-            subprocess.run([ADB_PATH, "shell", "am", "start", "-n", f"{package_name}/{main_activity}"], capture_output=True, timeout=10)
-        else:
-            subprocess.run([ADB_PATH, "shell", "monkey", "-p", package_name, "-c", "android.intent.category.LAUNCHER", "1"], capture_output=True, timeout=10)
+        try:
+            if main_activity:
+                subprocess.run([ADB_PATH, "shell", "am", "start", "-n", f"{package_name}/{main_activity}"], capture_output=True, timeout=20)
+            else:
+                subprocess.run([ADB_PATH, "shell", "monkey", "-p", package_name, "-c", "android.intent.category.LAUNCHER", "1"], capture_output=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            print(f"[Sandbox Warning] Launch command timed out, but app might still be starting...")
         
         time.sleep(2)
         
@@ -209,8 +215,12 @@ def run_dynamic_analysis(apk_path: str) -> dict:
         if not app_pid:
             # Fallback launch if app needed an extra second to create its process
             print(f"[Sandbox] PID not found on initial check. Triggering secondary wake-up...")
-            subprocess.run([ADB_PATH, "shell", "monkey", "-p", package_name, "1"], capture_output=True, timeout=10)
-            time.sleep(1)
+            try:
+                subprocess.run([ADB_PATH, "shell", "monkey", "-p", package_name, "1"], capture_output=True, timeout=20)
+            except subprocess.TimeoutExpired:
+                print(f"[Sandbox Warning] Secondary wake-up command timed out.")
+            
+            time.sleep(2)
             app_pid = get_app_pid(package_name)
 
         raw_strace = ""
@@ -292,4 +302,4 @@ def run_dynamic_analysis(apk_path: str) -> dict:
             subprocess.run([ADB_PATH, "uninstall", package_name], capture_output=True, timeout=30)
             print(f"[Sandbox] === ENVIRONMENT STERILIZED ===\n")
         except Exception as teardown_err:
-            print(f"[Sandbox Error] Teardown failed: {teardown_err}\n")
+            print(f"[Sandbox Error] Teardown failed: {teardown_err}\n")

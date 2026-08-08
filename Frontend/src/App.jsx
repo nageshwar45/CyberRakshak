@@ -169,8 +169,9 @@ function ScoreGauge({ score, label }) {
 /* --------------------------------------------------------------
    Brain 3: LLM Threat Intelligence Report Component (gemma4:12b)
 ----------------------------------------------------------------*/
-function LlmAnalysisReport({ text, prompt }) {
+function LlmAnalysisReport({ text, prompt, isStreaming }) {
   const [showRawPrompt, setShowRawPrompt] = useState(false);
+  const contentRef = useRef(null);
   if (!text) return null;
 
   const renderFormattedText = (rawText) => {
@@ -227,12 +228,13 @@ function LlmAnalysisReport({ text, prompt }) {
           <span>Brain 3 • LLM Threat Intelligence</span>
         </div>
         <div className="llm-model-badge">
-          <span className="live-dot" />
-          <span>Ollama (gemma4:12b)</span>
+          <span className={isStreaming ? "live-dot" : "live-dot-static"} />
+          <span>{isStreaming ? "Streaming..." : "Ollama (gemma4:12b)"}</span>
         </div>
       </div>
-      <div className="llm-content">
+      <div className="llm-content" ref={contentRef}>
         {renderFormattedText(text)}
+        {isStreaming && <span className="llm-cursor">▌</span>}
       </div>
 
       {prompt && (
@@ -492,6 +494,8 @@ export default function ApkUploader() {
   const [fileMeta, setFileMeta] = useState(null);
   const [result, setResult] = useState(null);
   const [dragOver, setDragOver] = useState(false);
+  const [llmStreamText, setLlmStreamText] = useState("");
+  const [isLlmStreaming, setIsLlmStreaming] = useState(false);
   
   const inputRef = useRef(null);
   const logIdRef = useRef(0);
@@ -512,32 +516,10 @@ export default function ApkUploader() {
     setErrorMsg("");
     setFileMeta(null);
     setResult(null);
+    setLlmStreamText("");
+    setIsLlmStreaming(false);
     if (inputRef.current) inputRef.current.value = "";
   }, []);
-
-  // Centralized Upload Function (Day 3 Backend Wiring)
-  const uploadToBackend = async (file) => {
-    const formData = new FormData();
-    formData.append("file", file);
-    
-    try {
-      const response = await fetch("http://localhost:5000/api/scan", {
-        method: "POST",
-        body: formData,
-      });
-      
-      if (!response.ok) {
-        // This will capture specific server errors (like 500 or 405)
-        const errText = await response.text();
-        throw new Error(`Server Error ${response.status}: ${errText}`);
-      }
-      
-      return await response.json();
-    } catch (e) {
-      console.error("Fetch Error:", e);
-      throw e; // Force the app to crash into the "error" phase so you can see it!
-    }
-  };
 
   const processFile = useCallback(async (file) => {
     if (!file.name.toLowerCase().endsWith(".apk")) {
@@ -556,6 +538,9 @@ export default function ApkUploader() {
     setPhase("processing");
     setLogs([]);
     setErrorMsg("");
+    setLlmStreamText("");
+    setIsLlmStreaming(false);
+    setResult(null);
     setFileMeta({ name: file.name, size: file.size, lastModified: file.lastModified });
     
     let id = pushLog("Reading local container headers…");
@@ -578,19 +563,169 @@ export default function ApkUploader() {
     const signed = hasSigningBlock(buffer, parsed.cdOffset);
     resolveLog(id, signed ? "done" : "warn", signed ? "v2/v3 block found" : "unsigned/v1");
 
-    // --- CYBERRAKSHAK BACKEND UPLOAD ---
-    id = pushLog("Transmitting to Flask AI Engine...");
-    await delay(300);
+    // --- SSE STREAMING SCAN ---
+    const transmitLogId = pushLog("Streaming to CyberRakshak AI Engine...");
+    await delay(200);
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    let brain1LogId = null;
+    let brain2LogId = null;
+    let brain3LogId = null;
+
+    // Accumulate partial backend data as events arrive
+    const backendData = {
+      static_score: 0,
+      dynamic_score: 0,
+      permissions: [],
+      llm_analysis: "",
+      llm_summary: "",
+      llm_prompt: "",
+      app_blueprint: {},
+      timings: {},
+    };
+
     try {
-      const backendResult = await uploadToBackend(file);
-      resolveLog(id, "done", "analysis complete");
-      
-      setResult({ parsed, signed, backend: backendResult });
-      setPhase("done");
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30 * 60 * 1000);
+
+      const response = await fetch("http://localhost:5000/api/scan-stream", {
+        method: "POST",
+        body: formData,
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`Server Error ${response.status}: ${errText}`);
+      }
+
+      resolveLog(transmitLogId, "done", "connected");
+
+      // Read the SSE stream
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let sseBuffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        sseBuffer += decoder.decode(value, { stream: true });
+
+        // Parse SSE events from the buffer
+        const parts = sseBuffer.split("\n\n");
+        sseBuffer = parts.pop(); // Keep incomplete event in buffer
+
+        for (const part of parts) {
+          if (!part.trim()) continue;
+
+          let eventType = "message";
+          let dataStr = "";
+
+          for (const line of part.split("\n")) {
+            if (line.startsWith("event: ")) {
+              eventType = line.slice(7).trim();
+            } else if (line.startsWith("data: ")) {
+              dataStr += line.slice(6);
+            }
+          }
+
+          if (!dataStr) continue;
+          let data;
+          try {
+            data = JSON.parse(dataStr);
+          } catch {
+            continue;
+          }
+
+          // Handle each event type
+          switch (eventType) {
+            case "phase":
+              if (data.phase === "brain1") {
+                brain1LogId = pushLog("Brain 1: Static Analysis running...");
+              } else if (data.phase === "brain2") {
+                brain2LogId = pushLog("Brain 2: Dynamic Sandbox Detonation...");
+              } else if (data.phase === "brain3_extract") {
+                brain3LogId = pushLog("Brain 3: Extracting APK Blueprint...");
+              } else if (data.phase === "brain3_stream") {
+                if (brain3LogId) resolveLog(brain3LogId, "done", "blueprint extracted");
+                brain3LogId = pushLog("Brain 3: LLM generating report...");
+                setIsLlmStreaming(true);
+              }
+              break;
+
+            case "brain1":
+              backendData.static_score = data.static_score;
+              backendData.permissions = data.permissions || [];
+              if (brain1LogId) resolveLog(brain1LogId, "done", `score: ${data.static_score}% • ${data.time_sec}s`);
+              // Show partial results immediately
+              setResult((prev) => ({
+                parsed, signed,
+                backend: { ...backendData },
+              }));
+              break;
+
+            case "brain2":
+              backendData.dynamic_score = data.dynamic_score;
+              if (brain2LogId) resolveLog(brain2LogId, "done", `score: ${data.dynamic_score}% • ${data.time_sec}s`);
+              setResult((prev) => ({
+                parsed, signed,
+                backend: { ...backendData },
+              }));
+              break;
+
+            case "brain3_context":
+              backendData.app_blueprint = data.app_blueprint || {};
+              backendData.llm_prompt = data.llm_prompt || "";
+              if (data.error) {
+                backendData.llm_analysis = data.error;
+                backendData.llm_summary = data.error;
+              }
+              setResult((prev) => ({
+                parsed, signed,
+                backend: { ...backendData },
+              }));
+              break;
+
+            case "llm_token":
+              setLlmStreamText((prev) => prev + data.token);
+              break;
+
+            case "brain3_done":
+              if (brain3LogId) resolveLog(brain3LogId, "done", `LLM complete • ${data.time_sec}s`);
+              setIsLlmStreaming(false);
+              break;
+
+            case "done":
+              backendData.timings = data.timings || {};
+              // Final update with the accumulated LLM text
+              setLlmStreamText((prev) => {
+                backendData.llm_analysis = prev;
+                backendData.llm_summary = prev;
+                setResult({
+                  parsed, signed,
+                  backend: { ...backendData },
+                });
+                return prev;
+              });
+              setPhase("done");
+              break;
+
+            case "error":
+              throw new Error(data.message || "Analysis failed");
+          }
+        }
+      }
+
     } catch (error) {
-      resolveLog(id, "error", "connection refused");
+      resolveLog(transmitLogId, "error", error.message || "connection failed");
       setPhase("error");
-      setErrorMsg("Failed to connect to the Python backend on port 5000. Is Flask running?");
+      setIsLlmStreaming(false);
+      setErrorMsg(error.message || "Failed to connect to the Python backend on port 5000. Is Flask running?");
     }
   }, [pushLog, resolveLog]);
 
@@ -705,7 +840,7 @@ export default function ApkUploader() {
           )}
 
           {}
-          {phase === "done" && result?.backend && (
+          {(phase === "done" || phase === "processing") && result?.backend && (
             <div className="results-dashboard">
               
               <div className="panel scores-panel">
@@ -752,9 +887,13 @@ export default function ApkUploader() {
                 <AppBlueprintPanel blueprint={result.backend.app_blueprint} />
               )}
 
-              {/* BRAIN 3 LLM THREAT INTELLIGENCE (OLLAMA GEMMA4:12B) */}
-              {(result.backend.llm_analysis || result.backend.llm_summary) && (
-                <LlmAnalysisReport text={result.backend.llm_analysis || result.backend.llm_summary} prompt={result.backend.llm_prompt} />
+              {/* BRAIN 3 LLM THREAT INTELLIGENCE (OLLAMA GEMMA4:12B) - STREAMING */}
+              {(llmStreamText || result.backend.llm_analysis || result.backend.llm_summary) && (
+                <LlmAnalysisReport 
+                  text={llmStreamText || result.backend.llm_analysis || result.backend.llm_summary} 
+                  prompt={result.backend.llm_prompt} 
+                  isStreaming={isLlmStreaming}
+                />
               )}
 
             </div>
@@ -1076,6 +1215,23 @@ const CSS = `
   background: var(--teal);
   box-shadow: 0 0 8px var(--teal);
   animation: pulseDot 1.5s ease-in-out infinite;
+}
+.live-dot-static {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+.llm-cursor {
+  display: inline-block;
+  color: var(--cyan);
+  font-weight: 700;
+  animation: blink 0.8s step-end infinite;
+  margin-left: 2px;
+}
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
 }
 .llm-content {
   font-family: 'IBM Plex Sans', sans-serif;
