@@ -1969,28 +1969,35 @@ def build_prompt(manifest_data, urls, framework, code, strings_xml, capabilities
                               f"Combined ML ensemble verdict: {ensemble_label} ({combined:.1f}%).")
 
     parts = [
-        "You are an Expert Android Application Analyst. Evaluate this APK based ONLY on the provided data.",
-        "Rules: Rely ONLY on concrete facts. Do NOT assume malicious intent from standard APIs. Answer directly.",
+        "You are an Expert Android Application Security Analyst.",
+        "Analyze this APK based ONLY on the extracted data below. Be objective and evidence-driven.",
+        "Rules:",
+        "- Do NOT assume malicious intent from standard Android APIs or common permissions.",
+        "- Do NOT blindly follow the ML score — form YOUR OWN independent conclusion from the evidence.",
+        "- If the extracted code, permissions, or behavior contradict the ML score, trust the extracted evidence.",
     ]
 
-    # Inject ML score context so LLM verdict aligns with Brain 1 & 2
+    # Inject ML score as reference context (NOT as a forced verdict)
     if score_context_line:
         parts += [
             "",
-            "== ML VERDICT ==",
+            "== ML SCORE (Reference Only) ==",
             score_context_line,
-            f"CRITICAL: This app is **{ensemble_label}**. Your Final Verdict MUST agree.",
-            f"If {ensemble_label}, support it with evidence from the data below.",
+            "NOTE: The ML scores above are from automated pattern-matching models. They are a useful reference",
+            "but may be wrong. Your analysis should be based on the ACTUAL extracted evidence below.",
+            "If you find concrete evidence of malicious behavior (data theft, SMS abuse, overlay attacks, etc.),",
+            "flag it as MALICIOUS even if the ML score says SAFE. Similarly, if the code is clearly benign,",
+            "flag it as SAFE even if the ML score says MALICIOUS.",
         ]
 
     parts += [
         "",
         "Answer these 5 questions:",
-        "1. What is inside this app? (screens, UI, implementation)",
-        "2. What is the app's true operational purpose? Be highly specific (e.g. 'Farming assistant with leaf disease detection') using clues from the extracted strings, assets, ML models, package dependencies, or package names.",
+        "1. What is inside this app? (screens, UI, implementation details)",
+        "2. What is the app's true operational purpose? Be highly specific (e.g., 'Farming assistant with leaf disease detection using TensorFlow Lite') using clues from the extracted strings, assets, ML models, package dependencies, or package names.",
         "3. What specific legitimate user features does it provide? List each feature.",
-        "4. Any genuine security concerns or UI-permission discrepancies?",
-        f"5. Final Verdict: This app is '{ensemble_label}' because...",
+        "4. Any genuine security concerns? Check for: suspicious permission combinations, data exfiltration URLs, overlay/accessibility abuse, SMS interception, or mismatch between claimed purpose and actual capabilities.",
+        "5. Final Verdict: Based on YOUR analysis of the evidence, is this app SAFE or MALICIOUS? Explain why with specific evidence.",
         "",
         f"Framework: {framework}",
     ]
