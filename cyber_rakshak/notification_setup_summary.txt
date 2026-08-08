@@ -1,0 +1,36 @@
+NOTIFICATION SETUP SUMMARY - CYBERRAKSHAK APP
+==========================================
+
+Bhau, he ahe sagale badal je mi notifications sathi kele ahet. He vachun tula pudhe kadhi garaj padli tar mahiti mhel.
+
+1. LOCALIZATION FIX (Crash thaambavnyasathi)
+------------------------------------------
+- File: lib/localization.dart
+- Kelale badal: Notification screen madhle missing shabd (keys) add kele (jase ki 'criticalAlert', 'unauthLogin').
+- Safety: 'get' method madhe fallback system add keli, mhanje shabd missing asla tari app crash honar nahi.
+
+2. GOVERNMENT ALERTS FETCHING (CERT-In Feed)
+-------------------------------------------
+- File: lib/cyber_feed_service.dart
+- Kelale badal:
+    * CERT-In chya official RSS links update kelya.
+    * 'User-Agent' header add kela mhanje government server app la block nahi karnar.
+    * Fallback system: Jar internet nasle tar 3 standard alerts distil mhanje screen kora disnar nahi.
+
+3. BACKGROUND NOTIFICATIONS (Pop-up system)
+------------------------------------------
+- File: lib/background_service.dart
+- Kelale badal:
+    * Background process madhe 'FlutterLocalNotificationsPlugin' initialize kela.
+    * Importance 'max' ani Priority 'high' set keli, mhanje notification direct screen var "Pop-up" sarkhe yel.
+    * System pratyek 2 taasani (frequency: 2 hours) check karte ki kahi naveen update aala ahe ka.
+
+4. ANDROID SYSTEM SETTINGS (Build Fixes)
+---------------------------------------
+- File: android/app/build.gradle.kts
+- Kelale badal: 'coreLibraryDesugaring' enable kela mhanje modern Java functions junya Android phones var pan chaltil (Local Notifications sathi he garjeche ahe).
+
+SUMMARY:
+Ata tumcha app background madhe CERT-In chi website check karto. Jar naveen cyber threat aala, tar to mobile screen var pop-up dakhvel, app band asle tari!
+
+- Happy Coding! (CyberRakshak Shield)

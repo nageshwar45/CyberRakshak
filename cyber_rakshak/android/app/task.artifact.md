@@ -1,0 +1,3 @@
+- [x] Enable core library desugaring in `android/app/build.gradle.kts`
+- [x] Add `desugar_jdk_libs` dependency
+- [ ] Verify build with `flutter build apk --debug` (Currently blocked by environment issue)

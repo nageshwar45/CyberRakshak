@@ -1,0 +1,7 @@
+- [x] Implement Real Firebase Signup (`lib/signup_screen.dart`)
+- [x] Implement Welcome Dialog and Guide Trigger (`lib/home_screen.dart`)
+- [x] Enhance Onboarding Animations (Pulse + AnimatedSwitcher) (`lib/app_guide_overlay.dart`)
+- [x] Replace Header Link Icon with Help Icon (`home_screen.dart`)
+- [x] Fix Profile navigation redirect bug
+- [x] Implement 12 persistent colorful themes
+- [x] Verify with `flutter analyze`

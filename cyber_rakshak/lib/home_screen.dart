@@ -1,0 +1,877 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'scan_page.dart';
+import 'phishing_page.dart';
+import 'profile_screen.dart';
+import 'notification_screen.dart';
+import 'settings_page.dart';
+import 'feedback_page.dart';
+import 'generic_info_page.dart';
+import 'history_page.dart';
+import 'cyber_lab_page.dart';
+import 'app_guide_overlay.dart';
+import 'auth_screen.dart';
+import 'localization.dart';
+import 'animated_button.dart';
+import 'utils.dart';
+import 'entrance_fader.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, required this.title});
+  final String title;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _StaticGradientBackground extends StatelessWidget {
+  const _StaticGradientBackground();
+
+  @override
+  Widget build(BuildContext context) {
+    return AppUtils.buildBackground(context);
+  }
+}
+
+class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
+  int _selectedIndex = 0;
+  late AnimationController _logoController;
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _logoController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 2),
+    )..repeat(reverse: true);
+
+    // Auto-scroll effect after entrance animations
+    _triggerAutoScroll();
+  }
+
+  void _triggerAutoScroll() {
+    // Wait 5 seconds after entrance animations are likely finished
+    Future.delayed(const Duration(milliseconds: 5000), () {
+      if (mounted && _scrollController.hasClients) {
+        _scrollController.animateTo(
+          500, // Scroll down to show Overview and Quick Access
+          duration: const Duration(milliseconds: 1500), 
+          curve: Curves.easeInOutQuart,
+        ).then((_) {
+          // Stay at the bottom for 1.5 seconds so user can see content
+          Future.delayed(const Duration(milliseconds: 1500), () {
+            if (mounted && _scrollController.hasClients) {
+              // Smoothly return back to top
+              _scrollController.animateTo(
+                0,
+                duration: const Duration(milliseconds: 1500),
+                curve: Curves.easeInOutQuart,
+              );
+            }
+          });
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _logoController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final s = S.of(context);
+
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (bool didPop) {
+        if (didPop) return;
+
+        if (_selectedIndex != 0) {
+          setState(() {
+            _selectedIndex = 0;
+          });
+        } else {
+          SystemNavigator.pop();
+        }
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+        ),
+        child: Stack(
+          children: [
+            Scaffold(
+              extendBody: true,
+              extendBodyBehindAppBar: true,
+              drawer: _buildSideDrawer(isDark, s),
+              body: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 600),
+                switchInCurve: Curves.easeOutQuart,
+                switchOutCurve: Curves.easeInQuart,
+                transitionBuilder: (Widget child, Animation<double> animation) {
+                  return FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 0.95, end: 1.0).animate(animation),
+                      child: child,
+                    ),
+                  );
+                },
+                child: _selectedIndex == 0
+                    ? Stack(
+                  key: const ValueKey(0),
+                  children: [
+                    const Positioned.fill(
+                      child: RepaintBoundary(child: _StaticGradientBackground()),
+                    ),
+
+                    SafeArea(
+                      child: SingleChildScrollView(
+                        controller: _scrollController,
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: RepaintBoundary(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 5),
+                              EntranceFader(
+                                delay: const Duration(milliseconds: 400),
+                                duration: const Duration(milliseconds: 1000),
+                                child: _buildHeader(isDark),
+                              ),
+                              const SizedBox(height: 10),
+                              _buildWelcomeGreeting(isDark),
+                              const SizedBox(height: 10),
+                              _buildCentralLogo(),
+                              const SizedBox(height: 15),
+                              EntranceFader(
+                                delay: const Duration(milliseconds: 800),
+                                duration: const Duration(milliseconds: 1000),
+                                child: _buildSectionHeader(s.overview, s.viewAll, isDark),
+                              ),
+                              const SizedBox(height: 8),
+                              EntranceFader(
+                                delay: const Duration(milliseconds: 1000),
+                                duration: const Duration(milliseconds: 1200),
+                                child: _buildOverviewGrid(isDark, s),
+                              ),
+                              const SizedBox(height: 30),
+                              EntranceFader(
+                                delay: const Duration(milliseconds: 1200),
+                                duration: const Duration(milliseconds: 1200),
+                                child: _buildQuickAccessSection(isDark, s),
+                              ),
+                              const SizedBox(height: 30),
+                              EntranceFader(
+                                delay: const Duration(milliseconds: 1400),
+                                duration: const Duration(milliseconds: 1200),
+                                child: _buildSecurityTipsSection(isDark, s),
+                              ),
+                              const SizedBox(height: 120),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+                    : CyberLabPage(
+                  key: const ValueKey(1),
+                  showBackButton: true,
+                  onBack: () => setState(() => _selectedIndex = 0),
+                ),
+              ),
+              bottomNavigationBar: _buildBottomNav(isDark, s),
+              floatingActionButton: _buildCentralScanButton(),
+              floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(bool isDark) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Builder(
+          builder: (context) => _buildHeaderIcon(Icons.menu_rounded, isDark, onTap: () => Scaffold.of(context).openDrawer()),
+        ),
+        Row(
+          children: [
+            _buildHeaderIcon(
+              Icons.help_outline_rounded,
+              isDark,
+              onTap: () => Navigator.push(context, AppUtils.animatedRoute(AppGuideOverlay(onFinish: (overlayContext) => Navigator.pop(overlayContext)))),
+            ),
+            const SizedBox(width: 15),
+            ResponsiveButton(
+              onTap: () => _navigateToPage(const NotificationScreen()),
+              child: _buildHeaderIcon(Icons.notifications_none_rounded, isDark, hasBadge: true, isInteractive: false),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  void _showTipDetail(String title, String desc, IconData icon) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Row(
+          children: [
+            Icon(icon, color: Theme.of(context).primaryColor),
+            const SizedBox(width: 12),
+            Expanded(child: Text(title)),
+          ],
+        ),
+        content: Text(desc),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text("OK")),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSecurityTipsSection(bool isDark, S s) {
+    final primaryColor = Theme.of(context).primaryColor;
+
+    final List<Map<String, dynamic>> tips = [
+      {'title': s.tip1Title, 'desc': s.tip1Desc, 'icon': Icons.system_update_rounded},
+      {'title': s.tip2Title, 'desc': s.tip2Desc, 'icon': Icons.password_rounded},
+      {'title': s.tip3Title, 'desc': s.tip3Desc, 'icon': Icons.security_rounded},
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(s.securityTips, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A))),
+                Text(s.tipsTagline, style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        SizedBox(
+          height: 175, // Increased height to prevent overflow in localized languages
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            itemCount: tips.length,
+            itemBuilder: (context, index) {
+              return ResponsiveButton(
+                onTap: () => _showTipDetail(tips[index]['title'], tips[index]['desc'], tips[index]['icon']),
+                child: Container(
+                  width: 200,
+                  margin: const EdgeInsets.only(right: 15),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF12151C) : Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: [
+                      BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 4)),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: primaryColor.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(tips[index]['icon'], color: primaryColor, size: 20),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        tips[index]['title'],
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white : const Color(0xFF081B3A),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        tips[index]['desc'],
+                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _navigateToPage(Widget page) {
+    Navigator.push(context, AppUtils.animatedRoute(page));
+  }
+
+  Widget _buildHeaderIcon(IconData icon, bool isDark, {bool hasBadge = false, bool isInteractive = true, VoidCallback? onTap}) {
+    final primaryColor = isDark ? Colors.white : Theme.of(context).primaryColor;
+    Widget content = Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 4)),
+        ],
+      ),
+      child: Stack(
+        children: [
+          Icon(icon, color: isDark ? Colors.white : const Color(0xFF081B3A), size: 28),
+          if (hasBadge)
+            Positioned(
+              right: 0, top: 0,
+              child: Container(
+                width: 10, height: 10,
+                decoration: BoxDecoration(color: primaryColor, shape: BoxShape.circle, border: Border.all(color: isDark ? const Color(0xFF12151C) : Colors.white, width: 2)),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (isInteractive && onTap != null) {
+      return ResponsiveButton(onTap: onTap, child: content);
+    }
+    return content;
+  }
+
+  Widget _buildWelcomeGreeting(bool isDark) {
+    final user = FirebaseAuth.instance.currentUser;
+    String initialName = user?.displayName?.split(' ').first ?? "User";
+
+    return EntranceFader(
+      delay: const Duration(milliseconds: 600),
+      duration: const Duration(milliseconds: 1000),
+      offset: const Offset(-20, 0),
+      child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance.collection('users').doc(user?.uid).snapshots(),
+        builder: (context, snapshot) {
+          String displayName = initialName;
+
+          if (snapshot.hasData && snapshot.data!.exists) {
+            final data = snapshot.data!.data();
+            displayName = data?['username'] ?? data?['fullName']?.split(' ').first ?? initialName;
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                "Welcome, ",
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w300,
+                  color: isDark ? Colors.white70 : const Color(0xFF081B3A).withOpacity(0.7),
+                ),
+              ),
+              Text(
+                displayName,
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : const Color(0xFF081B3A),
+                  height: 1.1,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildCentralLogo() {
+    return Center(
+      child: EntranceFader(
+        delay: const Duration(milliseconds: 700),
+        duration: const Duration(milliseconds: 1200),
+        child: RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _logoController,
+            builder: (context, child) {
+              return Transform.translate(
+                offset: Offset(0, 15 * _logoController.value), // Bobbing effect
+                child: child,
+              );
+            },
+            child: Hero(
+              tag: 'app_logo',
+              child: Image.asset(
+                'assets/app_icon-remove.png',
+                width: 220,
+                height: 220,
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.low,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSideDrawer(bool isDark, S s) {
+    final primaryColor = isDark ? Colors.white : Theme.of(context).primaryColor;
+    return Drawer(
+      width: MediaQuery.of(context).size.width * 0.75, // Reduced width
+      backgroundColor: isDark ? const Color(0xFF020408) : Colors.white,
+      child: RepaintBoundary(
+        child: Column(
+          children: [
+            EntranceFader(
+            delay: Duration.zero, // Show immediately as drawer slides
+            offset: const Offset(0, -10),
+            child: DrawerHeader(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: isDark
+                      ? [const Color(0xFF081B3A), const Color(0xFF020408)]
+                      : [const Color(0xFFEEF8F1), const Color(0xFFEAF7FF)],
+                ),
+              ),
+              child: Row(
+                children: [
+                  Image.asset('assets/app_icon-remove.png', width: 60, height: 60),
+                  const SizedBox(width: 15),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.appTitle,
+                          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: primaryColor),
+                        ),
+                        Text(
+                          "${s.version} 1.0.0",
+                          style: const TextStyle(fontSize: 12, color: Colors.grey),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          _buildAnimatedDrawerItem(0, Icons.settings_outlined, s.appSettings, isDark, const SettingsPage()),
+          _buildAnimatedDrawerItem(1, Icons.help_outline_rounded, s.helpSupport, isDark, GenericInfoPage(
+            title: s.helpSupport,
+            icon: Icons.help_outline_rounded,
+            content: "Welcome to CyberRakshak Support. We are here to help you stay safe online and get the most out of our app.\n\n1. Frequently Asked Questions (FAQs)\nQ: How does CyberRakshak protect my phone?\n\nA: CyberRakshak scans your device, installed apps, and incoming links/messages in real-time to identify malware, phishing attempts, and suspicious security risks.\n\nQ: Why does CyberRakshak need permissions like Storage or Notifications?\n\nA: These permissions are essential to scan files for potential threats and immediately notify you when a dangerous link or scam is detected. We do not use these permissions to read or store your private data.\n\nQ: Is CyberRakshak completely free to use?\n\nA: CyberRakshak offers essential security features for free.",
+          )),
+          _buildAnimatedDrawerItem(2, Icons.description_outlined, s.termsConditions, isDark, GenericInfoPage(
+            title: s.termsConditions,
+            icon: Icons.description_outlined,
+            content: "1. Acceptance of Terms\nBy installing or using the CyberRakshak app, you agree to comply with and be bound by these Terms and Conditions.\n\nIf you do not agree with any part of these terms, please do not use the application.\n\n2. Permissions & Privacy\nThe app requires certain device permissions (e.g., Notifications, Storage, Accessibility, etc.) to function effectively and provide security features.\n\nTo understand how your personal data and information are collected and protected, please review our Privacy Policy.\n\n3. Limitation of Liability\nCyberRakshak strives to provide the best possible protection against cyber threats, scams, and malware.\n\nHowever, no digital security solution can guarantee 100% absolute protection.\n\nCyberRakshak and its team shall not be held liable for any financial or personal loss resulting from third-party cyberattacks, data breaches, or user negligence.\n\n4. Intellectual Property Rights\nAll logos, designs, source code, content, and features within CyberRakshak are the intellectual property of the app owners.\n\nCopying, modifying, reverse engineering, or redistributing any part of this app without prior written permission is strictly prohibited.\n\n5. Modifications to Services and Terms\nWe reserve the right to modify, update, or discontinue any feature of the app or these terms at any time without prior notice.\n\nContinued use of the app after changes are published constitutes acceptance of the updated terms.\n\n6. Account Termination\nWe reserve the right to suspend or terminate your access to the app at our sole discretion if any misuse or violation of these terms occurs.",
+          )),
+          _buildAnimatedDrawerItem(3, Icons.privacy_tip_outlined, s.privacyPolicy, isDark, GenericInfoPage(
+            title: s.privacyPolicy,
+            icon: Icons.privacy_tip_outlined,
+            content: "CyberRakshak (\"we,\" \"our,\" or \"us\") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our mobile application.\n\n1. Information We Collect\nTo provide effective cyber security and protection features, we may collect the following types of information:\n\nPersonal Information: Basic details such as your name, email address, or phone number if you create an account or contact support.\n\nDevice Information: Details about your mobile device, including device model, operating system version, unique device identifiers, and network information.\n\nApp Usage & Threat Data: Information regarding installed applications, suspicious links/SMS detected, and security logs to identify potential malware or cyber threats.\n\n2. Permissions Required\nTo deliver real-time security alerts and threat protection, CyberRakshak may request specific permissions, such as:\n\nNotification Access: To alert you immediately about detected security risks or threats.\n\nStorage Access: To scan downloaded files for potential malware or viruses.\n\nAccessibility / SMS Permissions (if applicable): To detect phishing links or fraudulent messages in real time.\n\nNote: All requested permissions are used strictly for security purposes and never to spy on or illegally access your personal data.\n\n3. How We Use Your Information\nWe use the collected information solely to:\n\nProvide, maintain, and improve the app’s core security features.\n\nDetect and prevent cyber threats, malware, and fraudulent activities.\n\nSend security alerts, app updates, and support messages.\n\nImprove overall app performance and user experience.\n\n4. Data Protection & Security\nNo Selling of Data: We do NOT sell, trade, or rent your personal data or device information to third parties.\n\nData Encryption: We implement industry-standard encryption and security measures to protect your data against unauthorized access, loss, or misuse.\n\n5. Third-Party Services\nThe app may utilize trusted third-party service providers (such as Google Play Services or analytics tools) to help analyze app performance. These third parties have access to minimal data necessary to perform their tasks and are obligated not to disclose or use it for any other purpose.\n\n6. Children's Privacy\nCyberRakshak does not knowingly collect personal information from children under the age of 13. If you believe a child has provided us with personal data, please contact us so we can promptly delete it.\n\n7. Changes to This Privacy Policy\nWe may update our Privacy Policy from time to time. Any changes will be posted within the app or on our official website with an updated \"Last Updated\" date.",
+          )),
+          _buildAnimatedDrawerItem(4, Icons.feedback_outlined, s.feedback, isDark, const FeedbackPage()),
+          _buildAnimatedDrawerItem(5, Icons.info_outline_rounded, s.aboutUs, isDark, GenericInfoPage(
+            title: s.aboutUs,
+            icon: Icons.info_outline_rounded,
+            content: "CyberRakshak is an initiative to create a secure digital environment for every Indian citizen. Built with modern AI-driven threat detection.",
+          )),
+          const Divider(),
+          _buildAnimatedDrawerItem(6, Icons.logout_rounded, s.logOut, isDark, const AuthScreen(), isLogout: true),
+          const Spacer(),
+          const Padding(
+            padding: EdgeInsets.all(20.0),
+            child: EntranceFader(
+              delay: Duration(milliseconds: 800),
+              child: Text(
+                "Made with ❤️ for a Secure India",
+                style: TextStyle(color: Colors.grey, fontSize: 10),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+    );
+  }
+
+  Widget _buildAnimatedDrawerItem(int index, IconData icon, String title, bool isDark, Widget targetPage, {bool isLogout = false}) {
+    return EntranceFader(
+      delay: Duration(milliseconds: 50 + (index * 50)), // Snappier stagger
+      duration: const Duration(milliseconds: 600),      // Professional speed
+      offset: const Offset(-30, 0),                     // Side slide
+      scale: 0.95,                                      // Very subtle expansion
+      curve: Curves.easeOutCubic,
+      child: _buildDrawerItem(icon, title, isDark, targetPage, isLogout: isLogout),
+    );
+  }
+
+  Widget _buildDrawerItem(IconData icon, String title, bool isDark, Widget targetPage, {bool isLogout = false}) {
+    final primaryColor = isDark ? Colors.white : Theme.of(context).primaryColor;
+    return ListTile(
+      leading: Icon(icon, color: isLogout ? Colors.redAccent : primaryColor),
+      title: Text(
+        title,
+        style: TextStyle(
+          color: isLogout ? Colors.redAccent : (isDark ? Colors.white : const Color(0xFF081B3A)),
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      onTap: () async {
+        Navigator.pop(context);
+        if (isLogout) {
+          await FirebaseAuth.instance.signOut();
+          await GoogleSignIn().signOut();
+          if (mounted) {
+            Navigator.pushAndRemoveUntil(context, AppUtils.animatedRoute(targetPage), (route) => false);
+          }
+        } else {
+          _navigateToPage(targetPage);
+        }
+      },
+    );
+  }
+
+  Widget _buildQuickAccessSection(bool isDark, S s) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(s.quickAccess, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A))),
+        const SizedBox(height: 15),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 15,
+          crossAxisSpacing: 15,
+          childAspectRatio: 0.85, // Adjust based on content height
+          children: [
+            _buildQuickAccessCard(
+              isDark,
+              icon: Icons.upload_file_rounded,
+              title: s.qaUploadTitle,
+              desc: s.qaUploadDesc,
+              btnText: s.qaUploadBtn,
+              color: const Color(0xFF4CAF50),
+              onTap: () => _navigateToPage(const ScanPage()),
+            ),
+            _buildQuickAccessCard(
+              isDark,
+              icon: Icons.biotech_rounded,
+              title: s.qaLabTitle,
+              desc: s.qaLabDesc,
+              btnText: s.qaLabBtn,
+              color: const Color(0xFF3FA9F5),
+              onTap: () => setState(() => _selectedIndex = 1),
+            ),
+            _buildQuickAccessCard(
+              isDark,
+              icon: Icons.link_rounded,
+              title: s.qaPhishTitle,
+              desc: s.qaPhishDesc,
+              btnText: s.qaPhishBtn,
+              color: const Color(0xFFFF9800),
+              onTap: () => _navigateToPage(const PhishingPage()),
+            ),
+            _buildQuickAccessCard(
+              isDark,
+              icon: Icons.history_rounded,
+              title: s.qaHistoryTitle,
+              desc: s.qaHistoryDesc,
+              btnText: s.qaHistoryBtn,
+              color: const Color(0xFF607D8B),
+              onTap: () => _navigateToPage(const HistoryPage(showBackButton: true)),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQuickAccessCard(bool isDark, {required IconData icon, required String title, required String desc, required String btnText, required Color color, required VoidCallback onTap}) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C) : Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10, offset: const Offset(0, 4)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
+            child: Icon(icon, color: color, size: 24),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 4),
+          Expanded(
+            child: Text(
+              desc,
+              style: TextStyle(fontSize: 10, color: Colors.grey[600], height: 1.2),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(height: 10),
+          ResponsiveButton(
+            onTap: onTap,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: [BoxShadow(color: color.withOpacity(0.2), blurRadius: 8, offset: const Offset(0, 4))],
+              ),
+              child: Center(
+                child: Text(
+                  btnText.toUpperCase(),
+                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5)
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader(String title, String action, bool isDark) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A))),
+        TextButton(
+          onPressed: () => _navigateToPage(const HistoryPage(showBackButton: true)),
+          child: Text(
+            action,
+            style: TextStyle(
+              color: isDark ? Colors.white : Theme.of(context).primaryColor,
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOverviewGrid(bool isDark, S s) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 140,
+            child: ResponsiveButton(
+              onTap: () => _navigateToPage(const HistoryPage(showBackButton: true)),
+              child: _buildMetricCard(s.totalScans, "15,432", Icons.search_rounded, const Color(0xFF3FA9F5), true, isDark)
+            ),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 140,
+            child: _buildMetricCard(s.threatsFound, "2,341", Icons.error_outline_rounded, const Color(0xFFFF5252), true, isDark),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 140,
+            child: _buildMetricCard(s.safeApps, "13,091", Icons.check_circle_outline_rounded, const Color(0xFF4CAF50), true, isDark),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMetricCard(String title, String value, IconData icon, Color accentColor, bool useGradient, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C) : Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        gradient: useGradient
+            ? LinearGradient(
+          colors: [
+            accentColor,
+            accentColor.withOpacity(0.8),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        )
+            : null,
+        boxShadow: [
+          BoxShadow(color: accentColor.withOpacity(0.15), blurRadius: 15, offset: const Offset(0, 8)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: Colors.white, size: 20),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 10,
+              color: Colors.white70,
+              fontWeight: FontWeight.w600,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomNav(bool isDark, S s) {
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C) : Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 20, offset: const Offset(0, -5)),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+        child: BottomAppBar(
+          color: isDark ? const Color(0xFF12151C) : Colors.white,
+          elevation: 0,
+          shape: const CircularNotchedRectangle(),
+          notchMargin: 10,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _buildNavItem(0, Icons.home_rounded, s.home, isDark),
+                _buildNavItem(1, Icons.biotech_rounded, s.cyberLab, isDark),
+                const SizedBox(width: 40),
+                _buildNavItem(2, Icons.link_rounded, s.linkScan, isDark),
+                _buildNavItem(3, Icons.person_rounded, s.profile, isDark),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNavItem(int index, IconData icon, String label, bool isDark) {
+    final primaryColor = isDark ? Colors.white : Theme.of(context).primaryColor;
+    bool isSelected = _selectedIndex == index;
+    return GestureDetector(
+      onTap: () {
+        if (index == 3) {
+          _navigateToPage(const ProfileScreen());
+        } else if (index == 2) {
+          _navigateToPage(const PhishingPage());
+        } else if (index == 1) {
+          setState(() => _selectedIndex = index);
+        } else {
+          setState(() => _selectedIndex = index);
+        }
+      },
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          index == 3
+              ? Hero(
+            tag: 'profile_pic',
+            child: Icon(icon, color: isSelected ? primaryColor : (isDark ? Colors.white54 : const Color(0xFF757575)), size: 26),
+          )
+              : Icon(icon, color: isSelected ? primaryColor : (isDark ? Colors.white54 : const Color(0xFF757575)), size: 26),
+          const SizedBox(height: 4),
+          Text(label, style: TextStyle(color: isSelected ? primaryColor : (isDark ? Colors.white54 : const Color(0xFF757575)), fontSize: 11, fontWeight: isSelected ? FontWeight.bold : FontWeight.w500)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCentralScanButton() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryColor = isDark ? Colors.white : Theme.of(context).primaryColor;
+    final iconColor = isDark ? Colors.black : Colors.white;
+
+    return Transform.translate(
+      offset: const Offset(0, 25), // Lowered more
+      child: ResponsiveButton(
+        onTap: () => _navigateToPage(const ScanPage()),
+        child: Container(
+          width: 68, height: 68,
+          decoration: BoxDecoration(
+            color: primaryColor, shape: BoxShape.circle,
+            boxShadow: [BoxShadow(color: primaryColor.withOpacity(0.3), blurRadius: 15, offset: const Offset(0, 6))],
+            gradient: LinearGradient(
+              colors: isDark
+                  ? [Colors.white, Colors.white.withOpacity(0.8)]
+                  : [primaryColor, primaryColor.withOpacity(0.8)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: Icon(Icons.security_rounded, color: iconColor, size: 34),
+        ),
+      ),
+    );
+  }
+}

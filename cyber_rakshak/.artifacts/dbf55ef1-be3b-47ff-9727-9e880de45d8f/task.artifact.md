@@ -1,0 +1,12 @@
+- [ ] Finalize Assets (`lib/signup_screen.dart`)
+    - [ ] Set `app_icon-remove.png` for Sign Up page
+- [ ] Implement "App Lock" in Settings (`lib/settings_page.dart`, `lib/localization.dart`)
+    - [ ] Replace biometric option with App Lock
+    - [ ] Implement functional persistent lock logic
+- [ ] Enforce Global GUI Animations
+    - [ ] Update `lib/home_screen.dart` drawer/nav transitions
+    - [ ] Update `lib/scan_page.dart` transitions
+    - [ ] Update `lib/profile_screen.dart` transitions
+- [ ] Verify Authentication Constraints
+    - [ ] Check Regex for Email/Phone
+    - [ ] Confirm Error Snackbar feedback

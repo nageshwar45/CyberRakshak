@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "427591755053",
+    "project_id": "cyber-rakshak-428c7",
+    "storage_bucket": "cyber-rakshak-428c7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:427591755053:android:0fd986f7572d3edf165fa4",
+        "android_client_info": {
+          "package_name": "com.example.cyber_rakshak"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "427591755053-7pj4c3gcglpkrbg8vrddptiktrh5grg3.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBytHoYXSdNwdUY7moIUh9Qir_JF0Bhn28"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "427591755053-7pj4c3gcglpkrbg8vrddptiktrh5grg3.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "427591755053-ejbh1v79ke2r3u3s0fu0mpegmmhk4nl5.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.cyberRakshak"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

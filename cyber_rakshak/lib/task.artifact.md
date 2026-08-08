@@ -1,0 +1,3 @@
+- [ ] Update `lib/background_service.dart` to initialize notifications in background
+- [ ] Set high priority/importance for pop-up behavior
+- [ ] Verify with a test notification logic
