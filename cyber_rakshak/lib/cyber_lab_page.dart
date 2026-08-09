@@ -1,9 +1,78 @@
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'localization.dart';
+import 'dart:math' as math;
+import 'package:file_picker/file_picker.dart';
+import 'api_service.dart';
 import 'animated_button.dart';
 import 'entrance_fader.dart';
 import 'utils.dart';
+
+class _ChatMessage {
+  final bool isUser;
+  final String text;
+  final DateTime timestamp;
+  _ChatMessage({required this.isUser, required this.text, required this.timestamp});
+}
+
+enum _LabPhase { idle, uploading, blueprint, streaming, done, error }
+
+class _NeuralNetPainter extends CustomPainter {
+  final double progress;
+  final double pulse;
+  static final _rng = math.Random(42);
+  static final List<Offset> _nodes = List.generate(12, (_) =>
+    Offset(_rng.nextDouble(), _rng.nextDouble()));
+  static final List<int> _edges = [0,1,1,2,2,3,3,4,4,5,5,0,0,6,6,7,7,8,8,9,9,10,10,11,11,6,3,8,1,9];
+
+  _NeuralNetPainter(this.progress, this.pulse);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width * 0.42;
+
+    final ringPaint = Paint()
+      ..color = Colors.blueAccent.withValues(alpha: 0.15 + pulse * 0.1)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    canvas.drawCircle(center, radius, ringPaint);
+    final ringPaint2 = Paint()
+      ..color = Colors.purpleAccent.withValues(alpha: 0.1 + pulse * 0.08)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8;
+    canvas.drawCircle(center, radius * 0.72, ringPaint2);
+
+    final angle = progress * 2 * math.pi;
+    final orbitDot = Offset(center.dx + math.cos(angle) * radius, center.dy + math.sin(angle) * radius);
+    canvas.drawCircle(orbitDot, 3.5, Paint()..color = Colors.cyanAccent.withValues(alpha: 0.9));
+
+    final angle2 = -progress * 2 * math.pi + math.pi / 3;
+    final orbitDot2 = Offset(center.dx + math.cos(angle2) * radius * 0.72, center.dy + math.sin(angle2) * radius * 0.72);
+    canvas.drawCircle(orbitDot2, 2.5, Paint()..color = Colors.purpleAccent.withValues(alpha: 0.8));
+
+    final mapped = _nodes.map((n) =>
+      Offset(center.dx + (n.dx - 0.5) * radius * 1.5, center.dy + (n.dy - 0.5) * radius * 1.5)).toList();
+
+    final edgePaint = Paint()..color = Colors.blueAccent.withValues(alpha: 0.18)..strokeWidth = 0.8;
+    for (int i = 0; i < _edges.length - 1; i += 2) {
+      canvas.drawLine(mapped[_edges[i]], mapped[_edges[i + 1]], edgePaint);
+    }
+
+    for (int i = 0; i < mapped.length; i++) {
+      final phase = (progress + i / mapped.length) % 1.0;
+      final glow = math.sin(phase * math.pi * 2) * 0.5 + 0.5;
+      final np = Paint()
+        ..color = (i % 3 == 0 ? Colors.cyanAccent : (i % 3 == 1 ? Colors.blueAccent : Colors.purpleAccent)).withValues(alpha: 0.3 + glow * 0.6)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+      canvas.drawCircle(mapped[i], 3 + glow * 2, np);
+      canvas.drawCircle(mapped[i], 1.5, Paint()..color = Colors.white.withValues(alpha: 0.6 + glow * 0.4));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_NeuralNetPainter old) => true;
+}
 
 class CyberLabPage extends StatefulWidget {
   final bool showBackButton;
@@ -14,62 +83,184 @@ class CyberLabPage extends StatefulWidget {
   State<CyberLabPage> createState() => _CyberLabPageState();
 }
 
-class _CyberLabPageState extends State<CyberLabPage> with SingleTickerProviderStateMixin {
-  late AnimationController _pulseController;
-  int? _selectedThreatIndex;
-  bool _isAnalyzing = false;
+class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMixin {
+  _LabPhase _phase = _LabPhase.idle;
+  String _errorMessage = '';
 
-  final List<Map<String, dynamic>> _threats = [
-    {
-      'name': 'WhatsApp_Mod_Gold.apk',
-      'source': 'External Download',
-      'risk': 'CRITICAL',
-      'color': Colors.redAccent,
-      'details': 'Hidden spyware detected in manifest. Attempting to record audio in background.',
-    },
-    {
-      'name': 'Free_Tokens_Generator.exe',
-      'source': 'Link Analysis',
-      'risk': 'HIGH',
-      'color': Colors.orangeAccent,
-      'details': 'Ransomware signatures found. May encrypt local documents if executed.',
-    },
-    {
-      'name': 'System_Optimizer_Pro.apk',
-      'source': 'Internal Storage',
-      'risk': 'MEDIUM',
-      'color': Colors.yellow.shade700,
-      'details': 'Aggressive Adware. Overlays invisible windows to hijack user clicks.',
-    },
+  Map<String, dynamic> _blueprint = {};
+  String _llmReport = '';
+  String _sessionId = '';
+  String _apkName = '';
+
+  final List<_ChatMessage> _messages = [];
+  final TextEditingController _chatController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  bool _isChatLoading = false;
+  String _streamingBotMessage = '';
+
+  late AnimationController _neuralController;
+  late AnimationController _pulseController;
+  late AnimationController _dotController;
+  late AnimationController _shimmerController;
+  late Animation<double> _shimmerAnim;
+
+  int _currentStep = 0;
+
+  static const _chips = [
+    'Is it safe to install?',
+    'What data does it collect?',
+    'Should I uninstall it?',
+    'What permissions are dangerous?',
+    'Does it spy on me?',
+    'What server does it contact?',
+  ];
+
+  static const List<(IconData, String, Color)> _steps = [
+    (Icons.upload_rounded, 'Uploading APK to Brain 3', Colors.blueAccent),
+    (Icons.inventory_2_rounded, 'Decompiling APK structure', Colors.cyanAccent),
+    (Icons.list_alt_rounded, 'Extracting AndroidManifest', Colors.orangeAccent),
+    (Icons.link_rounded, 'Scanning hardcoded URLs & IPs', Colors.redAccent),
+    (Icons.code_rounded, 'Analysing DEX bytecode', Colors.purpleAccent),
+    (Icons.auto_awesome_rounded, 'Brain 3 LLM generating report...', Colors.amber),
   ];
 
   @override
   void initState() {
     super.initState();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 1),
-    )..repeat(reverse: true);
+    _neuralController = AnimationController(vsync: this, duration: const Duration(seconds: 5))..repeat();
+    _pulseController = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+    _dotController = AnimationController(vsync: this, duration: const Duration(milliseconds: 600))..repeat(reverse: true);
+    _shimmerController = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat();
+    _shimmerAnim = Tween<double>(begin: -1.5, end: 1.5).animate(CurvedAnimation(parent: _shimmerController, curve: Curves.easeInOut));
   }
 
   @override
   void dispose() {
+    _neuralController.dispose();
     _pulseController.dispose();
+    _dotController.dispose();
+    _shimmerController.dispose();
+    _chatController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
-  void _startAnalysis(int index) {
-    setState(() {
-      _selectedThreatIndex = index;
-      _isAnalyzing = true;
-    });
+  void _advanceStep() {
+    if (!mounted) return;
+    if (_currentStep < _steps.length - 1) {
+      setState(() => _currentStep++);
+      Future.delayed(const Duration(seconds: 3), _advanceStep);
+    }
+  }
 
-    // Simulate AI analysis delay
-    Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) {
+  Future<void> _pickAndAnalyze() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['apk']);
+    if (result == null || result.files.single.path == null) return;
+    _apkName = result.files.single.name;
+    await _runLabAnalyze(result.files.single.path!);
+  }
+
+  Future<void> _runLabAnalyze(String filePath) async {
+    setState(() {
+      _phase = _LabPhase.uploading;
+      _errorMessage = '';
+      _blueprint = {};
+      _llmReport = '';
+      _sessionId = '';
+      _messages.clear();
+      _streamingBotMessage = '';
+      _currentStep = 0;
+    });
+    _advanceStep();
+
+    await ApiService.labAnalyze(
+      filePath: filePath,
+      onPhase: (phase, message) {
+        if (!mounted) return;
         setState(() {
-          _isAnalyzing = false;
+          if (phase == 'brain3_extraction') {
+            _phase = _LabPhase.blueprint;
+          } else if (phase == 'llm_streaming') {
+            _phase = _LabPhase.streaming;
+            _currentStep = _steps.length - 1;
+          }
         });
+      },
+      onBlueprint: (blueprint, llmPrompt, score, error) {
+        if (!mounted) return;
+        setState(() {
+          _blueprint = blueprint;
+          _phase = _LabPhase.streaming;
+          _currentStep = _steps.length - 1;
+        });
+      },
+      onLlmToken: (token) {
+        if (!mounted) return;
+        setState(() => _llmReport += token);
+        _scrollToBottom();
+      },
+      onDone: (sessionId, filename) {
+        if (!mounted) return;
+        setState(() {
+          _sessionId = sessionId;
+          _phase = _LabPhase.done;
+        });
+        _scrollToBottom();
+      },
+      onError: (msg) {
+        if (!mounted) return;
+        setState(() {
+          _phase = _LabPhase.error;
+          _errorMessage = msg;
+        });
+      },
+    );
+  }
+
+  Future<void> _sendChatMessage(String text) async {
+    if (text.trim().isEmpty || _isChatLoading || _sessionId.isEmpty) return;
+    final question = text.trim();
+    _chatController.clear();
+    setState(() {
+      _messages.add(_ChatMessage(isUser: true, text: question, timestamp: DateTime.now()));
+      _isChatLoading = true;
+      _streamingBotMessage = '';
+    });
+    _scrollToBottom();
+
+    await ApiService.labChat(
+      sessionId: _sessionId,
+      question: question,
+      onToken: (token) {
+        if (!mounted) return;
+        setState(() => _streamingBotMessage += token);
+        _scrollToBottom();
+      },
+      onDone: () {
+        if (!mounted) return;
+        final fullMsg = _streamingBotMessage;
+        setState(() {
+          _messages.add(_ChatMessage(isUser: false, text: fullMsg, timestamp: DateTime.now()));
+          _isChatLoading = false;
+          _streamingBotMessage = '';
+        });
+        _scrollToBottom();
+      },
+      onError: (msg) {
+        if (!mounted) return;
+        setState(() {
+          _messages.add(_ChatMessage(isUser: false, text: 'Error: $msg', timestamp: DateTime.now()));
+          _isChatLoading = false;
+          _streamingBotMessage = '';
+        });
+      },
+    );
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(_scrollController.position.maxScrollExtent, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
       }
     });
   }
@@ -77,255 +268,726 @@ class _CyberLabPageState extends State<CyberLabPage> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final s = S.of(context);
-
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: widget.showBackButton ? Padding(
-          padding: const EdgeInsets.all(8.0),
-          child: ResponsiveButton(
-            onTap: () {
-              if (widget.onBack != null) {
-                widget.onBack!();
-              } else if (Navigator.canPop(context)) {
-                Navigator.pop(context);
-              }
-            },
-            child: Container(
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.8),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(Icons.arrow_back_ios_new_rounded, color: isDark ? Colors.white : const Color(0xFF081B3A), size: 20),
-            ),
-          ),
-        ) : null,
-        title: Text(
-          s.cyberLab,
-          style: TextStyle(color: isDark ? Colors.white : const Color(0xFF081B3A), fontWeight: FontWeight.bold),
-        ),
-        centerTitle: true,
-        automaticallyImplyLeading: false,
-        systemOverlayStyle: SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-        ),
-      ),
+      resizeToAvoidBottomInset: true,
+      appBar: _buildAppBar(isDark),
       body: Stack(
         children: [
-          Positioned.fill(
-            child: AppUtils.buildBackground(context),
-          ),
-          
-          SafeArea(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 10),
-                  _buildLabHeader(isDark, s),
-                  const SizedBox(height: 30),
-                  Text(
-                    "Select a file to inspect:",
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: isDark ? Colors.white70 : Colors.black54),
-                  ),
-                  const SizedBox(height: 15),
-                  ...List.generate(_threats.length, (index) => _buildThreatCard(index, isDark)),
-                  
-                  if (_selectedThreatIndex != null) ...[
-                    const SizedBox(height: 40),
-                    _buildAnalysisSection(isDark, s),
-                  ],
-                  const SizedBox(height: 100),
-                ],
-              ),
-            ),
-          ),
+          Positioned.fill(child: AppUtils.buildBackground(context)),
+          SafeArea(child: _buildBody(isDark)),
         ],
       ),
     );
   }
 
-  Widget _buildLabHeader(bool isDark, S s) {
-    return EntranceFader(
-      delay: const Duration(milliseconds: 200),
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.5) : Colors.white.withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+  AppBar _buildAppBar(bool isDark) {
+    return AppBar(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      leading: widget.showBackButton
+          ? Padding(
+              padding: const EdgeInsets.all(8),
+              child: ResponsiveButton(
+                onTap: () {
+                  if (widget.onBack != null) {
+                    widget.onBack!();
+                  } else if (Navigator.canPop(context)) {
+                    Navigator.pop(context);
+                  }
+                },
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.8),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(Icons.arrow_back_ios_new_rounded, color: isDark ? Colors.white : const Color(0xFF081B3A), size: 20),
+                ),
+              ),
+            )
+          : null,
+      title: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedBuilder(
+            animation: _pulseController,
+            builder: (context, child) => Icon(Icons.biotech_rounded,
+              color: Color.lerp(Colors.blueAccent, Colors.purpleAccent, _pulseController.value)!, size: 20),
+          ),
+          const SizedBox(width: 8),
+          Text('Cyber Lab', style: TextStyle(color: isDark ? Colors.white : const Color(0xFF081B3A), fontWeight: FontWeight.bold)),
+        ],
+      ),
+      centerTitle: true,
+      automaticallyImplyLeading: false,
+      systemOverlayStyle: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      ),
+    );
+  }
+
+  Widget _buildBody(bool isDark) {
+    return CustomScrollView(
+      controller: _scrollController,
+      physics: const BouncingScrollPhysics(),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate([
+              const SizedBox(height: 12),
+              _buildHeroHeader(isDark),
+              const SizedBox(height: 20),
+              if (_phase == _LabPhase.idle) ...[_buildUploadCard(isDark), const SizedBox(height: 30)],
+              if (_phase == _LabPhase.uploading || _phase == _LabPhase.blueprint) ...[_buildNeuralWaitCard(isDark), const SizedBox(height: 24)],
+              if (_blueprint.isNotEmpty) ...[_buildBlueprintDashboard(isDark), const SizedBox(height: 20)],
+              if (_llmReport.isNotEmpty || _phase == _LabPhase.streaming) ...[_buildLlmReportCard(isDark), const SizedBox(height: 20)],
+              if (_phase == _LabPhase.error) ...[_buildErrorCard(isDark), const SizedBox(height: 20)],
+              if (_phase == _LabPhase.done || _messages.isNotEmpty) ...[_buildChatSection(isDark), const SizedBox(height: 20)],
+              if (_phase == _LabPhase.done || _phase == _LabPhase.error) ...[_buildRescanButton(isDark), const SizedBox(height: 100)]
+              else const SizedBox(height: 40),
+            ]),
+          ),
         ),
-        child: Row(
-          children: [
+      ],
+    );
+  }
+
+  Widget _buildHeroHeader(bool isDark) {
+    return EntranceFader(
+      delay: const Duration(milliseconds: 100),
+      child: AnimatedBuilder(
+        animation: _pulseController,
+        builder: (context, child) => Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                Colors.blueAccent.withValues(alpha: 0.12 + _pulseController.value * 0.06),
+                Colors.purpleAccent.withValues(alpha: 0.06 + _pulseController.value * 0.04),
+              ],
+              begin: Alignment.topLeft, end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: Color.lerp(Colors.blueAccent, Colors.purpleAccent, _pulseController.value)!.withValues(alpha: 0.3)),
+          ),
+          child: Row(children: [
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.blueAccent.withValues(alpha: 0.1),
+                color: Colors.blueAccent.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
+                boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.3 * _pulseController.value), blurRadius: 12, spreadRadius: 1)],
               ),
-              child: const Icon(Icons.psychology_rounded, color: Colors.blueAccent, size: 32),
+              child: const Icon(Icons.biotech_rounded, color: Colors.blueAccent, size: 30),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 14),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text("AI-Deep Insights", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A))),
-                  const SizedBox(height: 4),
-                  Text("See what's inside the malicious apps.", style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-                ],
-              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('AI Deep Investigation', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.white)),
+                const SizedBox(height: 3),
+                Text('Unmask what an APK hides — then chat with it.', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+              ]),
             ),
-          ],
+            if (_phase != _LabPhase.idle && _phase != _LabPhase.done && _phase != _LabPhase.error)
+              FadeTransition(
+                opacity: _dotController,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(color: Colors.greenAccent.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.greenAccent.withValues(alpha: 0.4))),
+                  child: const Text('ACTIVE', style: TextStyle(color: Colors.greenAccent, fontSize: 9, fontWeight: FontWeight.bold)),
+                ),
+              ),
+          ]),
         ),
       ),
     );
   }
 
-  Widget _buildThreatCard(int index, bool isDark) {
-    final threat = _threats[index];
-    final isSelected = _selectedThreatIndex == index;
-
+  Widget _buildUploadCard(bool isDark) {
     return EntranceFader(
-      delay: Duration(milliseconds: 300 + (index * 100)),
-      offset: const Offset(0, 20),
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: ResponsiveButton(
-          onTap: () => _startAnalysis(index),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
-            padding: const EdgeInsets.all(16),
+      delay: const Duration(milliseconds: 200),
+      child: ResponsiveButton(
+        onTap: _pickAndAnalyze,
+        child: AnimatedBuilder(
+          animation: _shimmerAnim,
+          builder: (context, child) => Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 44, horizontal: 24),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF12151C) : Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: isSelected ? threat['color'] : Colors.transparent,
-                width: 2,
-              ),
-              boxShadow: [
-                BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 4)),
-              ],
+              color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.7) : Colors.white.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.35), width: 1.5),
             ),
-            child: Row(
-              children: [
-                Icon(Icons.bug_report_rounded, color: threat['color'], size: 28),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(threat['name'], style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A))),
-                      Text(threat['source'], style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                    ],
+            foregroundDecoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(28),
+              gradient: LinearGradient(
+                begin: Alignment(_shimmerAnim.value - 1, -0.5),
+                end: Alignment(_shimmerAnim.value + 1, 0.5),
+                colors: [Colors.transparent, Colors.blueAccent.withValues(alpha: 0.04), Colors.transparent],
+              ),
+            ),
+            child: Column(children: [
+              Stack(alignment: Alignment.center, children: [
+                AnimatedBuilder(
+                  animation: _pulseController,
+                  builder: (context, child) => Container(
+                    width: 88, height: 88,
+                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.12 + _pulseController.value * 0.12), width: 1)),
+                  ),
+                ),
+                AnimatedBuilder(
+                  animation: _pulseController,
+                  builder: (context, child) => Container(
+                    width: 68, height: 68,
+                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.purpleAccent.withValues(alpha: 0.08 + _pulseController.value * 0.1), width: 1)),
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: threat['color'].withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
+                    gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.purpleAccent]),
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.45), blurRadius: 22, spreadRadius: 2)],
                   ),
-                  child: Text(
-                    threat['risk'],
-                    style: TextStyle(color: threat['color'], fontSize: 10, fontWeight: FontWeight.bold),
-                  ),
+                  child: const Icon(Icons.science_rounded, color: Colors.white, size: 34),
                 ),
-              ],
-            ),
+              ]),
+              const SizedBox(height: 22),
+              const Text('Drop APK for Deep AI Investigation', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white), textAlign: TextAlign.center),
+              const SizedBox(height: 8),
+              Text('Brain 3 decompiles, extracts blueprint,\ndetects framework & streams full AI threat report.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey.shade500, height: 1.5)),
+              const SizedBox(height: 26),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 14),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.purpleAccent]),
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.4), blurRadius: 18, offset: const Offset(0, 6))],
+                ),
+                child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.upload_file_rounded, color: Colors.white, size: 18),
+                  SizedBox(width: 8),
+                  Text('Select APK File', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                ]),
+              ),
+            ]),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildAnalysisSection(bool isDark, S s) {
-    final threat = _threats[_selectedThreatIndex!];
+  Widget _buildNeuralWaitCard(bool isDark) {
+    return EntranceFader(
+      delay: const Duration(milliseconds: 100),
+      child: Container(
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF0A0D14).withValues(alpha: 0.95) : Colors.white.withValues(alpha: 0.95),
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.25)),
+          boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.08), blurRadius: 20)],
+        ),
+        child: Column(children: [
+          AnimatedBuilder(
+            animation: Listenable.merge([_neuralController, _pulseController]),
+            builder: (context, child) => SizedBox(
+              height: 170,
+              child: CustomPaint(
+                painter: _NeuralNetPainter(_neuralController.value, _pulseController.value),
+                child: Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text('BRAIN 3',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold,
+                        color: Colors.blueAccent.withValues(alpha: 0.7 + _pulseController.value * 0.3), letterSpacing: 3)),
+                    const SizedBox(height: 3),
+                    Text('ACTIVE',
+                      style: TextStyle(fontSize: 9, color: Colors.cyanAccent.withValues(alpha: 0.5 + _pulseController.value * 0.5), letterSpacing: 2)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(_apkName, style: TextStyle(fontSize: 10, color: Colors.grey.shade500, fontFamily: 'monospace'), maxLines: 1, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 18),
+          ..._steps.asMap().entries.map((e) {
+            final i = e.key;
+            final step = e.value;
+            final isDone = i < _currentStep;
+            final isCurrent = i == _currentStep;
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 400),
+              margin: const EdgeInsets.only(bottom: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              decoration: BoxDecoration(
+                color: isDone ? Colors.greenAccent.withValues(alpha: 0.07) : isCurrent ? step.$3.withValues(alpha: 0.1) : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: isDone ? Colors.greenAccent.withValues(alpha: 0.22) : isCurrent ? step.$3.withValues(alpha: 0.32) : Colors.white.withValues(alpha: 0.04)),
+              ),
+              child: Row(children: [
+                if (isDone)
+                  const Icon(Icons.check_circle_rounded, color: Colors.greenAccent, size: 15)
+                else if (isCurrent)
+                  AnimatedBuilder(animation: _dotController, builder: (context, child) => Icon(step.$1, color: Color.lerp(step.$3, Colors.white, _dotController.value * 0.3), size: 15))
+                else
+                  Icon(step.$1, color: Colors.white24, size: 15),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(step.$2,
+                    style: TextStyle(fontSize: 12, color: isDone ? Colors.greenAccent : isCurrent ? Colors.white : Colors.white30, fontWeight: isCurrent ? FontWeight.w600 : FontWeight.normal)),
+                ),
+                if (isCurrent)
+                  FadeTransition(
+                    opacity: _dotController,
+                    child: Container(width: 5, height: 5, decoration: BoxDecoration(color: step.$3, shape: BoxShape.circle)),
+                  ),
+              ]),
+            );
+          }),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: AnimatedBuilder(
+              animation: _shimmerController,
+              builder: (context, child) => LinearProgressIndicator(
+                backgroundColor: Colors.blueAccent.withValues(alpha: 0.1),
+                valueColor: AlwaysStoppedAnimation<Color>(Color.lerp(Colors.blueAccent, Colors.purpleAccent, _shimmerController.value)!),
+                minHeight: 4,
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _buildBlueprintDashboard(bool isDark) {
+    final permissions = (_blueprint['permissions'] as List?)?.cast<String>() ?? [];
+    final urls = (_blueprint['urls'] as List?)?.cast<String>() ?? [];
+    final framework = _blueprint['framework'] as String? ?? 'Unknown';
+    final packageName = _blueprint['package_name'] as String? ?? '';
+    final features = (_blueprint['features'] as Map?)?.cast<String, dynamic>() ?? {};
+    final suspicions = (_blueprint['suspicions'] as List?)?.cast<String>() ?? [];
 
     return EntranceFader(
       delay: const Duration(milliseconds: 100),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.analytics_outlined, size: 20, color: Colors.blueAccent),
-              const SizedBox(width: 8),
-              Text(
-                "Ollama AI Analysis Report",
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 15),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: isDark ? Colors.black.withValues(alpha: 0.3) : Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.2)),
-            ),
-            child: _isAnalyzing
-              ? Column(
-                  children: [
-                    const SizedBox(height: 20),
-                    ScaleTransition(
-                      scale: Tween(begin: 1.0, end: 1.2).animate(_pulseController),
-                      child: const Icon(Icons.auto_awesome_rounded, color: Colors.blueAccent, size: 40),
-                    ),
-                    const SizedBox(height: 20),
-                    const Text("AI is decyphering code structure...", style: TextStyle(color: Colors.grey, fontSize: 13)),
-                    const SizedBox(height: 10),
-                    LinearProgressIndicator(
-                      backgroundColor: Colors.blueAccent.withValues(alpha: 0.1),
-                      color: Colors.blueAccent,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    const SizedBox(height: 20),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.verified_rounded, color: Colors.green, size: 16),
-                        const SizedBox(width: 5),
-                        Text("Analysis Complete", style: TextStyle(color: Colors.green.shade400, fontWeight: FontWeight.bold, fontSize: 12)),
-                      ],
-                    ),
-                    const SizedBox(height: 15),
-                    Text(
-                      threat['details'],
-                      style: TextStyle(
-                        fontSize: 14, 
-                        height: 1.5, 
-                        color: isDark ? Colors.white70 : Colors.black87,
-                        fontFamily: 'monospace',
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      "Recommendation:",
-                      style: TextStyle(fontWeight: FontWeight.bold, color: threat['color'], fontSize: 13),
-                    ),
-                    const SizedBox(height: 5),
-                    const Text(
-                      "Do not grant storage or microphone permissions. Immediate uninstallation recommended.",
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                  ],
-                ),
-          ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: Colors.cyanAccent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10)), child: const Icon(Icons.dashboard_rounded, color: Colors.cyanAccent, size: 18)),
+          const SizedBox(width: 10),
+          const Text('App Blueprint', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.white)),
+          const Spacer(),
+          Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: Colors.greenAccent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)), child: const Text('EXTRACTED', style: TextStyle(color: Colors.greenAccent, fontSize: 9, fontWeight: FontWeight.bold))),
+        ]),
+        const SizedBox(height: 14),
+        Wrap(spacing: 10, runSpacing: 10, children: [
+          _infoChip(Icons.developer_board_rounded, framework, Colors.cyanAccent),
+          if (packageName.isNotEmpty) _infoChip(Icons.label_important_rounded, packageName, Colors.purpleAccent, compact: true),
+          _infoChip(Icons.security_rounded, '${permissions.length} permissions', Colors.orangeAccent),
+          if (urls.isNotEmpty) _infoChip(Icons.link_rounded, '${urls.length} URLs found', Colors.redAccent),
+        ]),
+        const SizedBox(height: 14),
+        if (suspicions.isNotEmpty) ...[...suspicions.take(3).map(_suspicionTile), const SizedBox(height: 14)],
+        if (permissions.isNotEmpty) ...[
+          _sectionCard(isDark, icon: Icons.security_rounded, title: 'Permissions (${permissions.length})', iconColor: Colors.orangeAccent,
+            child: Wrap(spacing: 8, runSpacing: 8, children: permissions.take(12).map((p) => _permChip(p, _isDangerous(p))).toList())),
+          const SizedBox(height: 12),
         ],
+        if (urls.isNotEmpty) ...[
+          _sectionCard(isDark, icon: Icons.link_rounded, title: 'Hardcoded URLs / IPs', iconColor: Colors.redAccent,
+            child: Column(children: urls.take(5).map((u) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(children: [
+                const Icon(Icons.circle, color: Colors.redAccent, size: 5), const SizedBox(width: 8),
+                Expanded(child: Text(u, style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Colors.white70), overflow: TextOverflow.ellipsis)),
+              ]),
+            )).toList())),
+          const SizedBox(height: 12),
+        ],
+        if (features.isNotEmpty)
+          _sectionCard(isDark, icon: Icons.compare_arrows_rounded, title: 'Feature vs. Capability', iconColor: Colors.amber,
+            child: Column(children: features.entries.take(4).map((e) => _featureRow(e.key, e.value.toString())).toList())),
+      ]),
+    );
+  }
+
+  Widget _buildLlmReportCard(bool isDark) {
+    final isStreaming = _phase == _LabPhase.streaming;
+    return EntranceFader(
+      delay: const Duration(milliseconds: 100),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF0A0D14).withValues(alpha: 0.95) : Colors.white.withValues(alpha: 0.95),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: Colors.blueAccent.withValues(alpha: isStreaming ? 0.4 : 0.18)),
+          boxShadow: isStreaming ? [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.1), blurRadius: 20)] : [],
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            AnimatedBuilder(
+              animation: _pulseController,
+              builder: (context, child) => Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.blueAccent.withValues(alpha: 0.12 + _pulseController.value * (isStreaming ? 0.1 : 0)),
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: isStreaming ? [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.2 * _pulseController.value), blurRadius: 8)] : [],
+                ),
+                child: const Icon(Icons.analytics_rounded, color: Colors.blueAccent, size: 16),
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Text('AI Threat Analysis', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
+            const Spacer(),
+            if (isStreaming)
+              AnimatedBuilder(
+                animation: _dotController,
+                builder: (context, child) => Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.blueAccent.withValues(alpha: 0.1 + _dotController.value * 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.35)),
+                  ),
+                  child: const Text('LIVE', style: TextStyle(color: Colors.blueAccent, fontSize: 9, fontWeight: FontWeight.bold)),
+                ),
+              )
+            else if (_phase == _LabPhase.done)
+              const Icon(Icons.check_circle_rounded, color: Colors.greenAccent, size: 16),
+          ]),
+          const SizedBox(height: 14),
+          if (isStreaming && _llmReport.isEmpty)
+            AnimatedBuilder(
+              animation: _dotController,
+              builder: (context, child) => Row(children: [
+                Icon(Icons.auto_awesome_rounded, color: Colors.blueAccent.withValues(alpha: 0.4 + _dotController.value * 0.6), size: 14),
+                const SizedBox(width: 8),
+                Text('AI is composing the threat report...', style: TextStyle(color: Colors.grey.shade500, fontSize: 12, fontStyle: FontStyle.italic)),
+              ]),
+            ),
+          SelectableText(_llmReport, style: TextStyle(fontSize: 13, height: 1.75, color: isDark ? Colors.white.withValues(alpha: 0.82) : Colors.black87)),
+          if (isStreaming)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: AnimatedBuilder(
+                animation: _dotController,
+                builder: (context, child) => Text('|', style: TextStyle(color: Colors.blueAccent.withValues(alpha: _dotController.value), fontSize: 18, fontWeight: FontWeight.bold)),
+              ),
+            ),
+        ]),
       ),
     );
+  }
+
+  Widget _buildErrorCard(bool isDark) {
+    return Container(
+      width: double.infinity, padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(color: Colors.red.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.redAccent.withValues(alpha: 0.4))),
+      child: Row(children: [
+        const Icon(Icons.error_outline_rounded, color: Colors.redAccent, size: 28), const SizedBox(width: 14),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Analysis Failed', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          Text(_errorMessage, style: const TextStyle(color: Colors.white60, fontSize: 12)),
+        ])),
+      ]),
+    );
+  }
+
+  Widget _buildChatSection(bool isDark) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [Colors.blueAccent.withValues(alpha: 0.14), Colors.purpleAccent.withValues(alpha: 0.07)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.22)),
+        ),
+        child: Row(children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.purpleAccent]),
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.35), blurRadius: 10)],
+            ),
+            child: const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 18),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Chat with Your APK', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
+              Text('Ask anything about "$_apkName"', style: TextStyle(fontSize: 10, color: Colors.grey.shade500), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ]),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(color: Colors.amber.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.amber.withValues(alpha: 0.3))),
+            child: const Text('STAR', style: TextStyle(color: Colors.amber, fontSize: 9, fontWeight: FontWeight.bold)),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 14),
+
+      if (_messages.isEmpty && !_isChatLoading) ...[
+        SizedBox(
+          height: 38,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: _chips.length,
+            separatorBuilder: (context, child) => const SizedBox(width: 8),
+            itemBuilder: (context, i) => _quickChip(_chips[i], isDark),
+          ),
+        ),
+        const SizedBox(height: 14),
+      ],
+
+      ..._messages.map((m) => _chatBubble(m, isDark)),
+      if (_isChatLoading) _streamingBubble(isDark),
+      const SizedBox(height: 10),
+      _buildChatInput(isDark),
+    ]);
+  }
+
+  Widget _quickChip(String label, bool isDark) {
+    return ResponsiveButton(
+      onTap: () => _sendChatMessage(label),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(color: Colors.blueAccent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.28))),
+        child: Text(label, style: const TextStyle(color: Colors.blueAccent, fontSize: 12, fontWeight: FontWeight.w600)),
+      ),
+    );
+  }
+
+  Widget _chatBubble(_ChatMessage msg, bool isDark) {
+    final timeStr = '${msg.timestamp.hour.toString().padLeft(2,'0')}:${msg.timestamp.minute.toString().padLeft(2,'0')}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(crossAxisAlignment: msg.isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+        Row(
+          mainAxisAlignment: msg.isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (!msg.isUser) ...[
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.purpleAccent]), borderRadius: BorderRadius.circular(10), boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.3), blurRadius: 8)]),
+                child: const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 14),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  gradient: msg.isUser ? const LinearGradient(colors: [Color(0xFF1565C0), Color(0xFF4527A0)], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
+                  color: msg.isUser ? null : (isDark ? const Color(0xFF141821) : Colors.white),
+                  borderRadius: BorderRadius.only(topLeft: const Radius.circular(18), topRight: const Radius.circular(18), bottomLeft: Radius.circular(msg.isUser ? 18 : 4), bottomRight: Radius.circular(msg.isUser ? 4 : 18)),
+                  border: msg.isUser ? null : Border.all(color: Colors.blueAccent.withValues(alpha: 0.14)),
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 8, offset: const Offset(0, 3))],
+                ),
+                child: SelectableText(msg.text, style: TextStyle(color: msg.isUser ? Colors.white : Colors.white70, fontSize: 13, height: 1.55)),
+              ),
+            ),
+            if (msg.isUser) ...[
+              const SizedBox(width: 8),
+              Container(padding: const EdgeInsets.all(7), decoration: BoxDecoration(color: Colors.blueAccent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)), child: const Icon(Icons.person_rounded, color: Colors.blueAccent, size: 14)),
+            ],
+          ],
+        ),
+        Padding(
+          padding: EdgeInsets.only(top: 3, left: msg.isUser ? 0 : 42, right: msg.isUser ? 42 : 0),
+          child: Text(timeStr, style: TextStyle(fontSize: 9, color: Colors.grey.shade600)),
+        ),
+      ]),
+    );
+  }
+
+  Widget _streamingBubble(bool isDark) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Container(
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.purpleAccent]), borderRadius: BorderRadius.circular(10)),
+          child: const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 14),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF141821) : Colors.white,
+              borderRadius: const BorderRadius.only(topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomLeft: Radius.circular(4), bottomRight: Radius.circular(18)),
+              border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.28)),
+              boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.07), blurRadius: 10)],
+            ),
+            child: _streamingBotMessage.isEmpty
+              ? AnimatedBuilder(
+                  animation: _dotController,
+                  builder: (context, child) => Row(mainAxisSize: MainAxisSize.min, children: [_dot(0), const SizedBox(width: 5), _dot(0.33), const SizedBox(width: 5), _dot(0.66)]),
+                )
+              : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Flexible(child: Text(_streamingBotMessage, style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.55))),
+                  AnimatedBuilder(animation: _dotController, builder: (context, child) => Text('|', style: TextStyle(color: Colors.blueAccent.withValues(alpha: _dotController.value), fontSize: 18, fontWeight: FontWeight.bold))),
+                ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _dot(double phase) {
+    return AnimatedBuilder(
+      animation: _dotController,
+      builder: (context, child) {
+        final val = math.sin((_dotController.value + phase) * math.pi).clamp(0.0, 1.0);
+        return Transform.translate(
+          offset: Offset(0, -3 * val),
+          child: Container(width: 6, height: 6, decoration: BoxDecoration(color: Colors.blueAccent.withValues(alpha: 0.4 + 0.6 * val), shape: BoxShape.circle)),
+        );
+      },
+    );
+  }
+
+  Widget _buildChatInput(bool isDark) {
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.95) : Colors.white.withValues(alpha: 0.95),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.28)),
+        boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.06), blurRadius: 12)],
+      ),
+      child: Row(children: [
+        Expanded(
+          child: TextField(
+            controller: _chatController,
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+            maxLines: 4, minLines: 1,
+            textInputAction: TextInputAction.send,
+            onSubmitted: _sendChatMessage,
+            decoration: InputDecoration(
+              hintText: _sessionId.isEmpty ? 'Run analysis first to enable chat...' : 'Ask anything about this APK...',
+              hintStyle: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+              border: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 10),
+          child: _isChatLoading
+            ? const Padding(padding: EdgeInsets.all(10), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.blueAccent)))
+            : ResponsiveButton(
+                onTap: () => _sendChatMessage(_chatController.text),
+                child: AnimatedBuilder(
+                  animation: _pulseController,
+                  builder: (context, child) => Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.purpleAccent]),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: _sessionId.isNotEmpty ? [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.28 + _pulseController.value * 0.15), blurRadius: 10)] : [],
+                    ),
+                    child: const Icon(Icons.send_rounded, color: Colors.white, size: 18),
+                  ),
+                ),
+              ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _buildRescanButton(bool isDark) {
+    return Center(
+      child: ResponsiveButton(
+        onTap: _pickAndAnalyze,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.8),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.32)),
+          ),
+          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.refresh_rounded, color: Colors.blueAccent, size: 18),
+            SizedBox(width: 8),
+            Text('Analyze Another APK', style: TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold, fontSize: 14)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _infoChip(IconData icon, String label, Color color, {bool compact = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12), border: Border.all(color: color.withValues(alpha: 0.28))),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, color: color, size: 13), const SizedBox(width: 5),
+        compact
+          ? ConstrainedBox(constraints: const BoxConstraints(maxWidth: 120), child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis))
+          : Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold)),
+      ]),
+    );
+  }
+
+  Widget _suspicionTile(String text) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+      decoration: BoxDecoration(color: Colors.redAccent.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.redAccent.withValues(alpha: 0.28))),
+      child: Row(children: [
+        const Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 15), const SizedBox(width: 9),
+        Expanded(child: Text(text, style: const TextStyle(color: Colors.redAccent, fontSize: 12))),
+      ]),
+    );
+  }
+
+  Widget _permChip(String perm, bool isDangerous) {
+    final color = isDangerous ? Colors.redAccent : Colors.white54;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(7), border: Border.all(color: color.withValues(alpha: 0.22))),
+      child: Text(perm.split('.').last, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  Widget _featureRow(String feature, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(children: [
+        Expanded(child: Text(feature, style: const TextStyle(color: Colors.white60, fontSize: 12))),
+        const SizedBox(width: 8),
+        Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: Colors.amber.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)), child: Text(value, style: const TextStyle(color: Colors.amber, fontSize: 11, fontWeight: FontWeight.bold))),
+      ]),
+    );
+  }
+
+  Widget _sectionCard(bool isDark, {required IconData icon, required String title, required Color iconColor, required Widget child}) {
+    return Container(
+      width: double.infinity, padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0A0D14).withValues(alpha: 0.9) : Colors.white.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: iconColor.withValues(alpha: 0.17)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [Icon(icon, color: iconColor, size: 15), const SizedBox(width: 7), Text(title, style: TextStyle(color: iconColor, fontWeight: FontWeight.bold, fontSize: 13))]),
+        const SizedBox(height: 12),
+        child,
+      ]),
+    );
+  }
+
+  bool _isDangerous(String perm) {
+    const d = ['RECORD_AUDIO','ACCESS_FINE_LOCATION','ACCESS_COARSE_LOCATION','READ_CONTACTS','WRITE_CONTACTS','READ_SMS','SEND_SMS','CAMERA','READ_CALL_LOG','PROCESS_OUTGOING_CALLS','GET_ACCOUNTS','RECEIVE_SMS','READ_PHONE_STATE'];
+    return d.any((x) => perm.toUpperCase().contains(x));
   }
 }

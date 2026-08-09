@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'api_config.dart';
 
@@ -336,6 +337,154 @@ class ApiService {
       appBlueprint: appBlueprint,
       timings: timings,
     );
+  }
+
+  /// Fast non-LLM scan (Static + Dynamic only). Used by Upload Section.
+  static Future<ScanResult> scanQuick(String filePath, {OnProgressCallback? onProgress}) async {
+    final file = File(filePath);
+    if (!await file.exists()) throw Exception('APK file not found: $filePath');
+
+    final request = http.MultipartRequest('POST', Uri.parse(ApiConfig.scanQuickEndpoint));
+    request.files.add(await http.MultipartFile.fromPath('file', filePath));
+    onProgress?.call(0.1, 'Uploading APK for quick scan...');
+
+    final response = await request.send().timeout(ApiConfig.scanTimeout);
+    final responseBody = await response.stream.bytesToString();
+
+    if (response.statusCode != 200) {
+      throw Exception('Scan failed: $responseBody');
+    }
+
+    final json = jsonDecode(responseBody);
+    return ScanResult.fromJson(json);
+  }
+
+  /// AI Deep Investigation (Brain 3 only). Used by Cyber Lab.
+  static Future<void> labAnalyze({
+    required String filePath,
+    OnPhaseCallback? onPhase,
+    OnBrain3ContextCallback? onBlueprint,
+    OnLlmTokenCallback? onLlmToken,
+    void Function(String sessionId, String filename)? onDone,
+    OnErrorCallback? onError,
+  }) async {
+    final file = File(filePath);
+    if (!await file.exists()) throw Exception('APK file not found: $filePath');
+
+    final request = http.MultipartRequest('POST', Uri.parse(ApiConfig.labAnalyzeEndpoint));
+    request.files.add(await http.MultipartFile.fromPath('file', filePath));
+
+    final streamedResponse = await request.send().timeout(ApiConfig.scanTimeout);
+
+    if (streamedResponse.statusCode != 200) {
+      final body = await streamedResponse.stream.bytesToString();
+      onError?.call('Server error: $body');
+      return;
+    }
+
+    String sseBuffer = '';
+    await for (final chunk in streamedResponse.stream.transform(utf8.decoder)) {
+      sseBuffer += chunk;
+      final parts = sseBuffer.split('\n\n');
+      sseBuffer = parts.removeLast();
+
+      for (final part in parts) {
+        if (part.trim().isEmpty) continue;
+        String eventType = 'message';
+        String dataStr = '';
+        for (final line in part.split('\n')) {
+          if (line.startsWith('event: ')) {
+            eventType = line.substring(7).trim();
+          } else if (line.startsWith('data: ')) {
+            dataStr += line.substring(6);
+          }
+        }
+
+        if (dataStr.isEmpty) continue;
+        Map<String, dynamic> data;
+        try { data = jsonDecode(dataStr); } catch (_) { continue; }
+
+        switch (eventType) {
+          case 'phase':
+            onPhase?.call(data['phase'] ?? '', data['message'] ?? '');
+            break;
+          case 'brain3_context':
+            onBlueprint?.call(
+              Map<String, dynamic>.from(data['app_blueprint'] ?? {}),
+              data['llm_prompt'] ?? '',
+              0.0,
+              data['error'],
+            );
+            break;
+          case 'llm_token':
+            onLlmToken?.call(data['token'] ?? '');
+            break;
+          case 'done':
+            onDone?.call(data['session_id'] ?? '', data['filename'] ?? '');
+            break;
+          case 'error':
+            onError?.call(data['message'] ?? 'Analysis failed');
+            break;
+        }
+      }
+    }
+  }
+
+  /// Chat with Your APK (Follow-up questions). Used by Cyber Lab.
+  static Future<void> labChat({
+    required String sessionId,
+    required String question,
+    OnLlmTokenCallback? onToken,
+    VoidCallback? onDone,
+    OnErrorCallback? onError,
+  }) async {
+    final request = http.Request('POST', Uri.parse(ApiConfig.labChatEndpoint))
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode({'session_id': sessionId, 'question': question});
+
+    final streamedResponse = await request.send().timeout(ApiConfig.connectTimeout * 3);
+
+    if (streamedResponse.statusCode != 200) {
+      final body = await streamedResponse.stream.bytesToString();
+      onError?.call('Chat error: $body');
+      return;
+    }
+
+    String sseBuffer = '';
+    await for (final chunk in streamedResponse.stream.transform(utf8.decoder)) {
+      sseBuffer += chunk;
+      final parts = sseBuffer.split('\n\n');
+      sseBuffer = parts.removeLast();
+
+      for (final part in parts) {
+        if (part.trim().isEmpty) continue;
+        String eventType = 'message';
+        String dataStr = '';
+        for (final line in part.split('\n')) {
+          if (line.startsWith('event: ')) {
+            eventType = line.substring(7).trim();
+          } else if (line.startsWith('data: ')) {
+            dataStr += line.substring(6);
+          }
+        }
+
+        if (dataStr.isEmpty) continue;
+        Map<String, dynamic> data;
+        try { data = jsonDecode(dataStr); } catch (_) { continue; }
+
+        switch (eventType) {
+          case 'chat_token':
+            onToken?.call(data['token'] ?? '');
+            break;
+          case 'chat_done':
+            onDone?.call();
+            break;
+          case 'error':
+            onError?.call(data['message'] ?? 'Chat failed');
+            break;
+        }
+      }
+    }
   }
 
   /// Analyze a URL for phishing threats.

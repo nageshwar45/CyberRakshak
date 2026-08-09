@@ -17,7 +17,7 @@ from static_engine import run_static_analysis
 from dynamic_engine import run_dynamic_analysis
 
 # Import LLM engine (Brain 3: Universal Framework Extractor / Ollama gemma4:12b)
-from llm_engine import run_llm_analysis, prepare_llm_context, stream_ollama_tokens
+from llm_engine import run_llm_analysis, prepare_llm_context, stream_ollama_tokens, stream_ollama_chat
 
 app = Flask(__name__)
 # Allow all origins (CORS) for Flutter mobile app connectivity
@@ -508,3 +508,153 @@ if __name__ == "__main__":
     port = int(os.environ.get('PORT', 5000))
     # IMPORTANT: use_reloader=False prevents Flask from booting 2 emulators by accident!
     app.run(debug=(not IS_CLOUD), host='0.0.0.0', port=port, use_reloader=False)
+# ---------------------------------------------------------
+# SCAN QUICK ENDPOINT (Static + Dynamic only)
+# ---------------------------------------------------------
+@app.route('/api/scan-quick', methods=['POST'])
+def scan_quick():
+    if 'file' not in request.files:
+        return jsonify({'status': 'error', 'message': 'No file uploaded'}), 400
+    file = request.files['file']
+    if file.filename == '' or not file.filename.lower().endswith('.apk'):
+        return jsonify({'status': 'error', 'message': 'Invalid APK file'}), 400
+
+    filename = secure_filename(file.filename)
+    filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+    file.save(filepath)
+
+    try:
+        start_total = time.time()
+        t0 = time.time()
+        static_score, extracted_permissions = run_static_analysis(filepath)
+        time_static = time.time() - t0
+
+        t1 = time.time()
+        dynamic_result = run_dynamic_analysis(filepath)
+        dynamic_score = dynamic_result.get('dynamic_score', 0.0)
+        time_dynamic = time.time() - t1
+
+        return jsonify({
+            'status': 'success',
+            'filename': filename,
+            'static_score': static_score,
+            'dynamic_score': round(dynamic_score, 2),
+            'permissions': extracted_permissions,
+            'timings': {
+                'static_analysis_sec': round(time_static, 2),
+                'dynamic_analysis_sec': round(time_dynamic, 2),
+                'total_sec': round(time.time() - start_total, 2)
+            }
+        }), 200
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+    finally:
+        if os.path.exists(filepath):
+            os.remove(filepath)
+
+
+# ---------------------------------------------------------
+# LAB ANALYZE ENDPOINT (LLM extraction and streaming only)
+# ---------------------------------------------------------
+import uuid
+lab_sessions = {}
+
+@app.route('/api/lab-analyze', methods=['POST'])
+def lab_analyze_stream():
+    if 'file' not in request.files:
+        return jsonify({'status': 'error', 'message': 'No file uploaded'}), 400
+    file = request.files['file']
+    if file.filename == '' or not file.filename.lower().endswith('.apk'):
+        return jsonify({'status': 'error', 'message': 'Invalid APK file'}), 400
+
+    filename = secure_filename(file.filename)
+    filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+    file.save(filepath)
+    session_id = str(uuid.uuid4())
+
+    def generate():
+        try:
+            start_total = time.time()
+            yield _sse_event('phase', {'phase': 'brain3_extract', 'message': 'Extracting APK Blueprint...'})
+            
+            llm_context = prepare_llm_context(filepath, static_score=None, dynamic_score=None)
+            app_blueprint = llm_context.get('app_blueprint', {})
+            prompt = llm_context.get('prompt', '')
+            extract_error = llm_context.get('error')
+
+            # Cache context for follow-up chat
+            if prompt and not extract_error:
+                lab_sessions[session_id] = {
+                    'messages': [{'role': 'user', 'content': prompt}],
+                    'timestamp': time.time()
+                }
+
+            yield _sse_event('brain3_context', {
+                'app_blueprint': app_blueprint,
+                'llm_prompt': prompt,
+                'session_id': session_id,
+                'error': extract_error,
+            })
+
+            if prompt and not extract_error:
+                yield _sse_event('phase', {'phase': 'brain3_stream', 'message': 'Generating LLM analysis...'})
+                full_response = ''
+                for token in stream_ollama_tokens(prompt):
+                    full_response += token
+                    yield _sse_event('llm_token', {'token': token})
+                
+                # Save the assistant response to memory
+                if session_id in lab_sessions:
+                    lab_sessions[session_id]['messages'].append({'role': 'assistant', 'content': full_response})
+
+                yield _sse_event('brain3_done', {})
+            elif extract_error:
+                yield _sse_event('llm_token', {'token': extract_error})
+                yield _sse_event('brain3_done', {})
+
+            yield _sse_event('done', {'filename': filename, 'session_id': session_id})
+
+        except Exception as e:
+            yield _sse_event('error', {'message': f'Analysis failed: {str(e)}'})
+        finally:
+            if os.path.exists(filepath):
+                os.remove(filepath)
+
+    return Response(generate(), mimetype='text/event-stream', headers={'Cache-Control': 'no-cache', 'Connection': 'keep-alive'})
+
+
+# ---------------------------------------------------------
+# LAB CHAT ENDPOINT (Follow-up chat with APK)
+# ---------------------------------------------------------
+@app.route('/api/lab-chat', methods=['POST'])
+def lab_chat():
+    data = request.get_json()
+    session_id = data.get('session_id')
+    question = data.get('question')
+
+    if not session_id or not question:
+        return jsonify({'status': 'error', 'message': 'Missing session_id or question'}), 400
+
+    if session_id not in lab_sessions:
+        return jsonify({'status': 'error', 'message': 'Session expired or not found. Please re-analyze the APK.'}), 404
+
+    # Append user question to history
+    lab_sessions[session_id]['messages'].append({'role': 'user', 'content': question})
+    messages = lab_sessions[session_id]['messages']
+
+    def generate():
+        try:
+            full_response = ''
+            for token in stream_ollama_chat(messages):
+                full_response += token
+                yield _sse_event('chat_token', {'token': token})
+            
+            # Save the assistant response
+            lab_sessions[session_id]['messages'].append({'role': 'assistant', 'content': full_response})
+            yield _sse_event('chat_done', {})
+
+        except Exception as e:
+            yield _sse_event('error', {'message': f'Chat failed: {str(e)}'})
+
+    return Response(generate(), mimetype='text/event-stream', headers={'Cache-Control': 'no-cache', 'Connection': 'keep-alive'})
+

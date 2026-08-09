@@ -2318,3 +2318,51 @@ if __name__ == "__main__":
         print(f"\n[Brain 3] LLM SUMMARY:\n{summary}")
     else:
         print(f"To test this script directly, pass an APK path:\n    python llm_engine.py <path/to/app.apk>")
+
+def stream_ollama_chat(messages):
+    model_name = get_target_ollama_model()
+
+    llm_options = {
+        'num_predict': NUM_PREDICT,
+        'num_ctx': NUM_CTX,
+        'temperature': 0.1,
+    }
+
+    payload = {
+        'model': model_name,
+        'messages': messages,
+        'stream': True,
+        'options': llm_options,
+    }
+
+    print(f'[Brain 3 Chat] Streaming chat from Ollama {model_name}')
+
+    try:
+        response = requests.post(
+            OLLAMA_CHAT_URL,
+            json=payload,
+            timeout=(OLLAMA_CONNECT_TIMEOUT, OLLAMA_READ_TIMEOUT),
+            stream=True,
+        )
+        if not response.ok:
+            yield f'[LLM Error: Ollama returned HTTP {response.status_code}]'
+            return
+
+        for line in response.iter_lines(decode_unicode=True):
+            if not line:
+                continue
+            try:
+                chunk = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+            msg = chunk.get('message', {})
+            if isinstance(msg, dict) and msg.get('content'):
+                yield msg['content']
+
+            if chunk.get('done', False):
+                break
+
+    except Exception as e:
+        yield f'[LLM Error: {str(e)}]'
+

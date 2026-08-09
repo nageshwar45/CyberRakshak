@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'dart:io';
+import 'dart:math' as math;
 import 'history_page.dart';
 import 'utils.dart';
 import 'localization.dart';
@@ -18,17 +19,32 @@ class ScanPage extends StatefulWidget {
   State<ScanPage> createState() => _ScanPageState();
 }
 
-class _ScanPageState extends State<ScanPage> {
+class _ScanPageState extends State<ScanPage> with SingleTickerProviderStateMixin {
   bool _isScanning = false;
   String? _scanningFileName;
   double _scanProgress = 0.0;
   bool _showReport = false;
   String _currentStatus = "";
 
-  // Real scan results from the backend
   ScanResult? _scanResult;
-  String _llmStreamText = '';
   String? _errorMessage;
+
+  late AnimationController _scanSpinController;
+  late AnimationController _scanPulseController;
+
+  @override
+  void initState() {
+    super.initState();
+    _scanSpinController = AnimationController(vsync: this, duration: const Duration(seconds: 3))..repeat();
+    _scanPulseController = AnimationController(vsync: this, duration: const Duration(milliseconds: 800))..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _scanSpinController.dispose();
+    _scanPulseController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -87,19 +103,6 @@ class _ScanPageState extends State<ScanPage> {
                   ),
                   const SizedBox(height: 20),
                   EntranceFader(delay: const Duration(milliseconds: 500), child: _buildScanResults(isDark, s)),
-                  // Show LLM Analysis section if we have results
-                  if (_scanResult != null && _scanResult!.llmAnalysis.isNotEmpty) ...[
-                    const SizedBox(height: 25),
-                    EntranceFader(
-                      delay: const Duration(milliseconds: 600),
-                      child: _buildLlmAnalysisCard(isDark, s),
-                    ),
-                  ],
-                  // Show streaming LLM text during scan
-                  if (_isScanning && _llmStreamText.isNotEmpty) ...[
-                    const SizedBox(height: 25),
-                    _buildLlmStreamingCard(isDark),
-                  ],
                   // Show error message if scan failed
                   if (_errorMessage != null) ...[
                     const SizedBox(height: 25),
@@ -119,116 +122,6 @@ class _ScanPageState extends State<ScanPage> {
             ),
           ),
           if (_showReport) _buildReportModal(isDark, s),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLlmStreamingCard(bool isDark) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151C) : Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.2)),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 15, offset: const Offset(0, 8)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.auto_awesome_rounded, color: Colors.blueAccent, size: 20),
-              const SizedBox(width: 8),
-              Text(
-                'AI Analysis (Live)',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)),
-              ),
-              const Spacer(),
-              SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.blueAccent.withValues(alpha: 0.5))),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _llmStreamText,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.5,
-              color: isDark ? Colors.white70 : Colors.black87,
-              fontFamily: 'monospace',
-            ),
-            maxLines: 15,
-            overflow: TextOverflow.fade,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLlmAnalysisCard(bool isDark, S s) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151C) : Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.15)),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 15, offset: const Offset(0, 8)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.blueAccent.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.psychology_rounded, color: Colors.blueAccent, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'AI Threat Intelligence',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)),
-                    ),
-                    Text(
-                      'Powered by LLM Analysis',
-                      style: TextStyle(fontSize: 10, color: Colors.grey[600]),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: isDark ? Colors.black.withValues(alpha: 0.2) : const Color(0xFFF8FAFF),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: SelectableText(
-              _scanResult!.llmAnalysis,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.6,
-                color: isDark ? Colors.white70 : Colors.black87,
-                fontFamily: 'monospace',
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -413,28 +306,73 @@ class _ScanPageState extends State<ScanPage> {
       child: Column(
         children: _isScanning 
           ? [
-              const Icon(Icons.insert_drive_file_rounded, color: Colors.grey, size: 40),
-              const SizedBox(height: 15),
+              AnimatedBuilder(
+                animation: Listenable.merge([_scanSpinController, _scanPulseController]),
+                builder: (context, child) => Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      width: 100, height: 100,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: primaryColor.withValues(alpha: 0.1 + _scanPulseController.value * 0.1),
+                          width: 1,
+                        ),
+                      ),
+                    ),
+                    Transform.rotate(
+                      angle: _scanSpinController.value * 2 * math.pi,
+                      child: Container(
+                        width: 78, height: 78,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: SweepGradient(
+                            colors: [primaryColor.withValues(alpha: 0), primaryColor.withValues(alpha: 0.6)],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: 78, height: 78,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: primaryColor.withValues(alpha: 0.25), width: 1.5),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.all(13),
+                      decoration: BoxDecoration(
+                        color: primaryColor.withValues(alpha: 0.12 + _scanPulseController.value * 0.08),
+                        shape: BoxShape.circle,
+                        boxShadow: [BoxShadow(color: primaryColor.withValues(alpha: 0.25 * _scanPulseController.value), blurRadius: 16, spreadRadius: 2)],
+                      ),
+                      child: Icon(Icons.shield_rounded, color: primaryColor, size: 30),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
               Text(
                 _scanningFileName ?? "",
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)),
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 15),
+              const SizedBox(height: 12),
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
                 child: LinearProgressIndicator(
-                  value: _scanProgress,
-                  minHeight: 8,
+                  value: _scanProgress > 0 ? _scanProgress : null,
+                  minHeight: 5,
                   backgroundColor: primaryColor.withValues(alpha: 0.1),
                   valueColor: AlwaysStoppedAnimation<Color>(primaryColor),
                 ),
               ),
-              const SizedBox(height: 15),
+              const SizedBox(height: 10),
               Text(
                 _currentStatus,
-                style: TextStyle(fontSize: 12, color: isDark ? Colors.white70 : Colors.grey[700], fontWeight: FontWeight.w500),
+                style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : Colors.grey[700], fontWeight: FontWeight.w500),
                 textAlign: TextAlign.center,
               ),
             ]
@@ -629,7 +567,7 @@ class _ScanPageState extends State<ScanPage> {
         String filePath = result.files.single.path!;
         String fileName = result.files.single.name;
         if (!context.mounted) return;
-        _startRealScan(filePath, fileName, s);
+        _startQuickScan(filePath, fileName, s);
       }
     } catch (e) {
       if (!context.mounted) return;
@@ -637,8 +575,8 @@ class _ScanPageState extends State<ScanPage> {
     }
   }
 
-  /// Connects to the Flask backend via SSE streaming for real APK analysis.
-  void _startRealScan(String filePath, String fileName, S s) async {
+  /// Connects to the Flask backend for a quick static+dynamic scan.
+  void _startQuickScan(String filePath, String fileName, S s) async {
     // Reset state
     setState(() {
       _isScanning = true;
@@ -646,68 +584,19 @@ class _ScanPageState extends State<ScanPage> {
       _scanProgress = 0.0;
       _currentStatus = s.scanStatusConn;
       _scanResult = null;
-      _llmStreamText = '';
       _errorMessage = null;
     });
 
     try {
-      final result = await ApiService.scanApkStream(
-        filePath: filePath,
+      final result = await ApiService.scanQuick(
+        filePath,
         onProgress: (progress, status) {
           if (!mounted) return;
           setState(() {
             _scanProgress = progress;
             _currentStatus = status;
           });
-        },
-        onPhase: (phase, message) {
-          if (!mounted) return;
-          setState(() => _currentStatus = message);
-        },
-        onBrain1: (staticScore, permissions, timeSec) {
-          if (!mounted) return;
-          setState(() {
-            _scanResult = ScanResult(
-              filename: fileName,
-              staticScore: staticScore,
-              dynamicScore: _scanResult?.dynamicScore ?? 0,
-              permissions: permissions,
-              llmAnalysis: _scanResult?.llmAnalysis ?? '',
-            );
-          });
-        },
-        onBrain2: (dynamicScore, timeSec) {
-          if (!mounted) return;
-          setState(() {
-            _scanResult = ScanResult(
-              filename: fileName,
-              staticScore: _scanResult?.staticScore ?? 0,
-              dynamicScore: dynamicScore,
-              permissions: _scanResult?.permissions ?? [],
-              llmAnalysis: _scanResult?.llmAnalysis ?? '',
-            );
-          });
-        },
-        onBrain3Context: (blueprint, prompt, timeSec, error) {
-          if (!mounted) return;
-          if (error != null) {
-            setState(() => _currentStatus = 'LLM extraction issue: $error');
-          }
-        },
-        onLlmToken: (token) {
-          if (!mounted) return;
-          setState(() => _llmStreamText += token);
-        },
-        onDone: (filename, timings) {
-          // Final result assembly is handled below
-        },
-        onError: (message) {
-          if (!mounted) return;
-          setState(() {
-            _errorMessage = message;
-            _isScanning = false;
-          });
-        },
+        }
       );
 
       if (!mounted) return;
@@ -719,7 +608,6 @@ class _ScanPageState extends State<ScanPage> {
         _scanResult = result;
         _isScanning = false;
         _showReport = true;
-        _llmStreamText = '';
       });
 
     } catch (e) {
