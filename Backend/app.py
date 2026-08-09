@@ -1,4 +1,5 @@
 import os
+os.environ["PYTHONUNBUFFERED"] = "1"
 import time
 import json
 import subprocess
@@ -497,17 +498,7 @@ def scan_apk():
             except Exception as clean_err:
                 print(f"[Cleanup Error] Could not delete {filepath}: {clean_err}")
 
-if __name__ == "__main__":
-    # 1. Boot the emulator automatically (LOCAL ONLY, skip on cloud)
-    if not IS_CLOUD:
-        boot_sandbox()
-    else:
-        print("[System] Running in CLOUD mode — Sandbox/Emulator disabled.")
-    
-    # 2. Run the server
-    port = int(os.environ.get('PORT', 5000))
-    # IMPORTANT: use_reloader=False prevents Flask from booting 2 emulators by accident!
-    app.run(debug=(not IS_CLOUD), host='0.0.0.0', port=port, use_reloader=False)
+
 # ---------------------------------------------------------
 # SCAN QUICK ENDPOINT (Static + Dynamic only)
 # ---------------------------------------------------------
@@ -658,3 +649,15 @@ def lab_chat():
 
     return Response(generate(), mimetype='text/event-stream', headers={'Cache-Control': 'no-cache', 'Connection': 'keep-alive'})
 
+
+if __name__ == "__main__":
+    # 1. Boot the emulator automatically (LOCAL ONLY, skip on cloud)
+    if not IS_CLOUD:
+        boot_sandbox()
+    else:
+        print("[System] Running in CLOUD mode — Sandbox/Emulator disabled.")
+    
+    # 2. Run the server
+    port = int(os.environ.get('PORT', 5000))
+    # IMPORTANT: use_reloader=False prevents Flask from booting 2 emulators by accident!
+    app.run(debug=(not IS_CLOUD), host='0.0.0.0', port=port, use_reloader=False)
