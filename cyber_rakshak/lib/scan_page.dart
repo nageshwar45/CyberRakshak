@@ -19,7 +19,7 @@ class ScanPage extends StatefulWidget {
   State<ScanPage> createState() => _ScanPageState();
 }
 
-class _ScanPageState extends State<ScanPage> with SingleTickerProviderStateMixin {
+class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
   bool _isScanning = false;
   String? _scanningFileName;
   double _scanProgress = 0.0;

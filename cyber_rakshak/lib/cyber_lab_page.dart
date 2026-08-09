@@ -8,6 +8,74 @@ import 'animated_button.dart';
 import 'entrance_fader.dart';
 import 'utils.dart';
 
+class _ProfessionalScannerPainter extends CustomPainter {
+  final double progress;
+  final double pulse;
+
+  _ProfessionalScannerPainter(this.progress, this.pulse);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width / 2.2;
+
+    // Background concentric rings
+    final ringPaint = Paint()
+      ..color = const Color(0xFF3FA9F5).withValues(alpha: 0.1)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    canvas.drawCircle(center, radius, ringPaint);
+    canvas.drawCircle(center, radius * 0.7, ringPaint);
+    canvas.drawCircle(center, radius * 0.4, ringPaint);
+
+    // Crosshairs
+    final linePaint = Paint()
+      ..color = const Color(0xFF3FA9F5).withValues(alpha: 0.1)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    canvas.drawLine(Offset(center.dx, center.dy - radius - 10), Offset(center.dx, center.dy + radius + 10), linePaint);
+    canvas.drawLine(Offset(center.dx - radius - 10, center.dy), Offset(center.dx + radius + 10, center.dy), linePaint);
+
+    // Rotating Radar Sweep
+    final sweepPaint = Paint()
+      ..shader = SweepGradient(
+        center: Alignment.center,
+        startAngle: 0.0,
+        endAngle: math.pi / 2,
+        colors: [
+          const Color(0xFF3FA9F5).withValues(alpha: 0.0),
+          const Color(0xFF3FA9F5).withValues(alpha: 0.5),
+        ],
+        transform: GradientRotation(progress * 2 * math.pi),
+      ).createShader(Rect.fromCircle(center: center, radius: radius))
+      ..style = PaintingStyle.fill;
+    canvas.drawArc(Rect.fromCircle(center: center, radius: radius), progress * 2 * math.pi, math.pi / 2, true, sweepPaint);
+
+    // Outer thick arc
+    final arcPaint = Paint()
+      ..color = const Color(0xFF3FA9F5).withValues(alpha: 0.8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.0
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(Rect.fromCircle(center: center, radius: radius), progress * 2 * math.pi + math.pi / 2, math.pi / 4, false, arcPaint);
+    canvas.drawArc(Rect.fromCircle(center: center, radius: radius * 0.7), -progress * 2 * math.pi, math.pi / 3, false, arcPaint..color = const Color(0xFF00E5FF).withValues(alpha: 0.6));
+
+    // Center pulsing core
+    final corePaint = Paint()
+      ..color = const Color(0xFF00E5FF).withValues(alpha: 0.2 + pulse * 0.3)
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(center, radius * 0.15, corePaint);
+    final coreBorder = Paint()
+      ..color = const Color(0xFF00E5FF).withValues(alpha: 0.8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    canvas.drawCircle(center, radius * 0.15, coreBorder);
+  }
+
+  @override
+  bool shouldRepaint(_ProfessionalScannerPainter old) => true;
+}
+
 class _ChatMessage {
   final bool isUser;
   final String text;
@@ -17,62 +85,6 @@ class _ChatMessage {
 
 enum _LabPhase { idle, uploading, blueprint, streaming, done, error }
 
-class _NeuralNetPainter extends CustomPainter {
-  final double progress;
-  final double pulse;
-  static final _rng = math.Random(42);
-  static final List<Offset> _nodes = List.generate(12, (_) =>
-    Offset(_rng.nextDouble(), _rng.nextDouble()));
-  static final List<int> _edges = [0,1,1,2,2,3,3,4,4,5,5,0,0,6,6,7,7,8,8,9,9,10,10,11,11,6,3,8,1,9];
-
-  _NeuralNetPainter(this.progress, this.pulse);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width * 0.42;
-
-    final ringPaint = Paint()
-      ..color = Colors.blueAccent.withValues(alpha: 0.15 + pulse * 0.1)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
-    canvas.drawCircle(center, radius, ringPaint);
-    final ringPaint2 = Paint()
-      ..color = Colors.purpleAccent.withValues(alpha: 0.1 + pulse * 0.08)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8;
-    canvas.drawCircle(center, radius * 0.72, ringPaint2);
-
-    final angle = progress * 2 * math.pi;
-    final orbitDot = Offset(center.dx + math.cos(angle) * radius, center.dy + math.sin(angle) * radius);
-    canvas.drawCircle(orbitDot, 3.5, Paint()..color = Colors.cyanAccent.withValues(alpha: 0.9));
-
-    final angle2 = -progress * 2 * math.pi + math.pi / 3;
-    final orbitDot2 = Offset(center.dx + math.cos(angle2) * radius * 0.72, center.dy + math.sin(angle2) * radius * 0.72);
-    canvas.drawCircle(orbitDot2, 2.5, Paint()..color = Colors.purpleAccent.withValues(alpha: 0.8));
-
-    final mapped = _nodes.map((n) =>
-      Offset(center.dx + (n.dx - 0.5) * radius * 1.5, center.dy + (n.dy - 0.5) * radius * 1.5)).toList();
-
-    final edgePaint = Paint()..color = Colors.blueAccent.withValues(alpha: 0.18)..strokeWidth = 0.8;
-    for (int i = 0; i < _edges.length - 1; i += 2) {
-      canvas.drawLine(mapped[_edges[i]], mapped[_edges[i + 1]], edgePaint);
-    }
-
-    for (int i = 0; i < mapped.length; i++) {
-      final phase = (progress + i / mapped.length) % 1.0;
-      final glow = math.sin(phase * math.pi * 2) * 0.5 + 0.5;
-      final np = Paint()
-        ..color = (i % 3 == 0 ? Colors.cyanAccent : (i % 3 == 1 ? Colors.blueAccent : Colors.purpleAccent)).withValues(alpha: 0.3 + glow * 0.6)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
-      canvas.drawCircle(mapped[i], 3 + glow * 2, np);
-      canvas.drawCircle(mapped[i], 1.5, Paint()..color = Colors.white.withValues(alpha: 0.6 + glow * 0.4));
-    }
-  }
-
-  @override
-  bool shouldRepaint(_NeuralNetPainter old) => true;
-}
 
 class CyberLabPage extends StatefulWidget {
   final bool showBackButton;
@@ -116,11 +128,11 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
   ];
 
   static const List<(IconData, String, Color)> _steps = [
-    (Icons.upload_rounded, 'Uploading APK to Brain 3', Colors.blueAccent),
+    (Icons.upload_rounded, 'Uploading APK to Brain 3', Color(0xFF3FA9F5)),
     (Icons.inventory_2_rounded, 'Decompiling APK structure', Colors.cyanAccent),
     (Icons.list_alt_rounded, 'Extracting AndroidManifest', Colors.orangeAccent),
     (Icons.link_rounded, 'Scanning hardcoded URLs & IPs', Colors.redAccent),
-    (Icons.code_rounded, 'Analysing DEX bytecode', Colors.purpleAccent),
+    (Icons.code_rounded, 'Analysing DEX bytecode', Color(0xFF00E5FF)),
     (Icons.auto_awesome_rounded, 'Brain 3 LLM generating report...', Colors.amber),
   ];
 
@@ -312,7 +324,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
           AnimatedBuilder(
             animation: _pulseController,
             builder: (context, child) => Icon(Icons.biotech_rounded,
-              color: Color.lerp(Colors.blueAccent, Colors.purpleAccent, _pulseController.value)!, size: 20),
+              color: Color.lerp(const Color(0xFF3FA9F5), const Color(0xFF00E5FF), _pulseController.value)!, size: 20),
           ),
           const SizedBox(width: 8),
           Text('Cyber Lab', style: TextStyle(color: isDark ? Colors.white : const Color(0xFF081B3A), fontWeight: FontWeight.bold)),
@@ -364,23 +376,23 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
-                Colors.blueAccent.withValues(alpha: 0.12 + _pulseController.value * 0.06),
-                Colors.purpleAccent.withValues(alpha: 0.06 + _pulseController.value * 0.04),
+                const Color(0xFF3FA9F5).withValues(alpha: 0.12 + _pulseController.value * 0.06),
+                const Color(0xFF00E5FF).withValues(alpha: 0.06 + _pulseController.value * 0.04),
               ],
               begin: Alignment.topLeft, end: Alignment.bottomRight,
             ),
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: Color.lerp(Colors.blueAccent, Colors.purpleAccent, _pulseController.value)!.withValues(alpha: 0.3)),
+            border: Border.all(color: Color.lerp(const Color(0xFF3FA9F5), const Color(0xFF00E5FF), _pulseController.value)!.withValues(alpha: 0.3)),
           ),
           child: Row(children: [
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.blueAccent.withValues(alpha: 0.12),
+                color: const Color(0xFF3FA9F5).withValues(alpha: 0.12),
                 shape: BoxShape.circle,
-                boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.3 * _pulseController.value), blurRadius: 12, spreadRadius: 1)],
+                boxShadow: [BoxShadow(color: const Color(0xFF3FA9F5).withValues(alpha: 0.3 * _pulseController.value), blurRadius: 12, spreadRadius: 1)],
               ),
-              child: const Icon(Icons.biotech_rounded, color: Colors.blueAccent, size: 30),
+              child: const Icon(Icons.biotech_rounded, color: Color(0xFF3FA9F5), size: 30),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -418,14 +430,14 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.7) : Colors.white.withValues(alpha: 0.7),
               borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.35), width: 1.5),
+              border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.35), width: 1.5),
             ),
             foregroundDecoration: BoxDecoration(
               borderRadius: BorderRadius.circular(28),
               gradient: LinearGradient(
                 begin: Alignment(_shimmerAnim.value - 1, -0.5),
                 end: Alignment(_shimmerAnim.value + 1, 0.5),
-                colors: [Colors.transparent, Colors.blueAccent.withValues(alpha: 0.04), Colors.transparent],
+                colors: [Colors.transparent, const Color(0xFF3FA9F5).withValues(alpha: 0.04), Colors.transparent],
               ),
             ),
             child: Column(children: [
@@ -434,22 +446,22 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
                   animation: _pulseController,
                   builder: (context, child) => Container(
                     width: 88, height: 88,
-                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.12 + _pulseController.value * 0.12), width: 1)),
+                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.12 + _pulseController.value * 0.12), width: 1)),
                   ),
                 ),
                 AnimatedBuilder(
                   animation: _pulseController,
                   builder: (context, child) => Container(
                     width: 68, height: 68,
-                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.purpleAccent.withValues(alpha: 0.08 + _pulseController.value * 0.1), width: 1)),
+                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF00E5FF).withValues(alpha: 0.08 + _pulseController.value * 0.1), width: 1)),
                   ),
                 ),
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.purpleAccent]),
+                    gradient: const LinearGradient(colors: [Color(0xFF3FA9F5), Color(0xFF00E5FF)]),
                     borderRadius: BorderRadius.circular(20),
-                    boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.45), blurRadius: 22, spreadRadius: 2)],
+                    boxShadow: [BoxShadow(color: const Color(0xFF3FA9F5).withValues(alpha: 0.45), blurRadius: 22, spreadRadius: 2)],
                   ),
                   child: const Icon(Icons.science_rounded, color: Colors.white, size: 34),
                 ),
@@ -462,9 +474,9 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 14),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.purpleAccent]),
+                  gradient: const LinearGradient(colors: [Color(0xFF3FA9F5), Color(0xFF00E5FF)]),
                   borderRadius: BorderRadius.circular(16),
-                  boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.4), blurRadius: 18, offset: const Offset(0, 6))],
+                  boxShadow: [BoxShadow(color: const Color(0xFF3FA9F5).withValues(alpha: 0.4), blurRadius: 18, offset: const Offset(0, 6))],
                 ),
                 child: const Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.upload_file_rounded, color: Colors.white, size: 18),
@@ -487,8 +499,8 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF0A0D14).withValues(alpha: 0.95) : Colors.white.withValues(alpha: 0.95),
           borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.25)),
-          boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.08), blurRadius: 20)],
+          border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.25)),
+          boxShadow: [BoxShadow(color: const Color(0xFF3FA9F5).withValues(alpha: 0.08), blurRadius: 20)],
         ),
         child: Column(children: [
           AnimatedBuilder(
@@ -496,15 +508,14 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
             builder: (context, child) => SizedBox(
               height: 170,
               child: CustomPaint(
-                painter: _NeuralNetPainter(_neuralController.value, _pulseController.value),
+                painter: _ProfessionalScannerPainter(_neuralController.value, _pulseController.value),
                 child: Center(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text('BRAIN 3',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold,
-                        color: Colors.blueAccent.withValues(alpha: 0.7 + _pulseController.value * 0.3), letterSpacing: 3)),
-                    const SizedBox(height: 3),
-                    Text('ACTIVE',
-                      style: TextStyle(fontSize: 9, color: Colors.cyanAccent.withValues(alpha: 0.5 + _pulseController.value * 0.5), letterSpacing: 2)),
+                    const Icon(Icons.security_rounded, color: Color(0xFF00E5FF), size: 24),
+                    const SizedBox(height: 4),
+                    Text('ANALYZING',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold,
+                        color: const Color(0xFF00E5FF).withValues(alpha: 0.7 + _pulseController.value * 0.3), letterSpacing: 2)),
                   ]),
                 ),
               ),
@@ -553,8 +564,8 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
             child: AnimatedBuilder(
               animation: _shimmerController,
               builder: (context, child) => LinearProgressIndicator(
-                backgroundColor: Colors.blueAccent.withValues(alpha: 0.1),
-                valueColor: AlwaysStoppedAnimation<Color>(Color.lerp(Colors.blueAccent, Colors.purpleAccent, _shimmerController.value)!),
+                backgroundColor: const Color(0xFF3FA9F5).withValues(alpha: 0.1),
+                valueColor: AlwaysStoppedAnimation<Color>(Color.lerp(const Color(0xFF3FA9F5), const Color(0xFF00E5FF), _shimmerController.value)!),
                 minHeight: 4,
               ),
             ),
@@ -585,7 +596,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
         const SizedBox(height: 14),
         Wrap(spacing: 10, runSpacing: 10, children: [
           _infoChip(Icons.developer_board_rounded, framework, Colors.cyanAccent),
-          if (packageName.isNotEmpty) _infoChip(Icons.label_important_rounded, packageName, Colors.purpleAccent, compact: true),
+          if (packageName.isNotEmpty) _infoChip(Icons.label_important_rounded, packageName, const Color(0xFF00E5FF), compact: true),
           _infoChip(Icons.security_rounded, '${permissions.length} permissions', Colors.orangeAccent),
           if (urls.isNotEmpty) _infoChip(Icons.link_rounded, '${urls.length} URLs found', Colors.redAccent),
         ]),
@@ -624,8 +635,8 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF0A0D14).withValues(alpha: 0.95) : Colors.white.withValues(alpha: 0.95),
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: Colors.blueAccent.withValues(alpha: isStreaming ? 0.4 : 0.18)),
-          boxShadow: isStreaming ? [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.1), blurRadius: 20)] : [],
+          border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: isStreaming ? 0.4 : 0.18)),
+          boxShadow: isStreaming ? [BoxShadow(color: const Color(0xFF3FA9F5).withValues(alpha: 0.1), blurRadius: 20)] : [],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
@@ -634,11 +645,11 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
               builder: (context, child) => Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Colors.blueAccent.withValues(alpha: 0.12 + _pulseController.value * (isStreaming ? 0.1 : 0)),
+                  color: const Color(0xFF3FA9F5).withValues(alpha: 0.12 + _pulseController.value * (isStreaming ? 0.1 : 0)),
                   borderRadius: BorderRadius.circular(10),
-                  boxShadow: isStreaming ? [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.2 * _pulseController.value), blurRadius: 8)] : [],
+                  boxShadow: isStreaming ? [BoxShadow(color: const Color(0xFF3FA9F5).withValues(alpha: 0.2 * _pulseController.value), blurRadius: 8)] : [],
                 ),
-                child: const Icon(Icons.analytics_rounded, color: Colors.blueAccent, size: 16),
+                child: const Icon(Icons.analytics_rounded, color: Color(0xFF3FA9F5), size: 16),
               ),
             ),
             const SizedBox(width: 10),
@@ -650,11 +661,11 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
                 builder: (context, child) => Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: Colors.blueAccent.withValues(alpha: 0.1 + _dotController.value * 0.1),
+                    color: const Color(0xFF3FA9F5).withValues(alpha: 0.1 + _dotController.value * 0.1),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.35)),
+                    border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.35)),
                   ),
-                  child: const Text('LIVE', style: TextStyle(color: Colors.blueAccent, fontSize: 9, fontWeight: FontWeight.bold)),
+                  child: const Text('LIVE', style: TextStyle(color: Color(0xFF3FA9F5), fontSize: 9, fontWeight: FontWeight.bold)),
                 ),
               )
             else if (_phase == _LabPhase.done)
@@ -665,7 +676,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
             AnimatedBuilder(
               animation: _dotController,
               builder: (context, child) => Row(children: [
-                Icon(Icons.auto_awesome_rounded, color: Colors.blueAccent.withValues(alpha: 0.4 + _dotController.value * 0.6), size: 14),
+                Icon(Icons.auto_awesome_rounded, color: const Color(0xFF3FA9F5).withValues(alpha: 0.4 + _dotController.value * 0.6), size: 14),
                 const SizedBox(width: 8),
                 Text('AI is composing the threat report...', style: TextStyle(color: Colors.grey.shade500, fontSize: 12, fontStyle: FontStyle.italic)),
               ]),
@@ -676,7 +687,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
               padding: const EdgeInsets.only(top: 4),
               child: AnimatedBuilder(
                 animation: _dotController,
-                builder: (context, child) => Text('|', style: TextStyle(color: Colors.blueAccent.withValues(alpha: _dotController.value), fontSize: 18, fontWeight: FontWeight.bold)),
+                builder: (context, child) => Text('|', style: TextStyle(color: const Color(0xFF3FA9F5).withValues(alpha: _dotController.value), fontSize: 18, fontWeight: FontWeight.bold)),
               ),
             ),
         ]),
@@ -704,17 +715,17 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
       Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [Colors.blueAccent.withValues(alpha: 0.14), Colors.purpleAccent.withValues(alpha: 0.07)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          gradient: LinearGradient(colors: [const Color(0xFF3FA9F5).withValues(alpha: 0.14), const Color(0xFF00E5FF).withValues(alpha: 0.07)], begin: Alignment.topLeft, end: Alignment.bottomRight),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.22)),
+          border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.22)),
         ),
         child: Row(children: [
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.purpleAccent]),
+              gradient: const LinearGradient(colors: [Color(0xFF3FA9F5), Color(0xFF00E5FF)]),
               borderRadius: BorderRadius.circular(12),
-              boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.35), blurRadius: 10)],
+              boxShadow: [BoxShadow(color: const Color(0xFF3FA9F5).withValues(alpha: 0.35), blurRadius: 10)],
             ),
             child: const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 18),
           ),
@@ -759,8 +770,8 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
       onTap: () => _sendChatMessage(label),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(color: Colors.blueAccent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.28))),
-        child: Text(label, style: const TextStyle(color: Colors.blueAccent, fontSize: 12, fontWeight: FontWeight.w600)),
+        decoration: BoxDecoration(color: const Color(0xFF3FA9F5).withValues(alpha: 0.1), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.28))),
+        child: Text(label, style: const TextStyle(color: Color(0xFF3FA9F5), fontSize: 12, fontWeight: FontWeight.w600)),
       ),
     );
   }
@@ -777,7 +788,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
             if (!msg.isUser) ...[
               Container(
                 padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.purpleAccent]), borderRadius: BorderRadius.circular(10), boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.3), blurRadius: 8)]),
+                decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF3FA9F5), Color(0xFF00E5FF)]), borderRadius: BorderRadius.circular(10), boxShadow: [BoxShadow(color: const Color(0xFF3FA9F5).withValues(alpha: 0.3), blurRadius: 8)]),
                 child: const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 14),
               ),
               const SizedBox(width: 8),
@@ -789,7 +800,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
                   gradient: msg.isUser ? const LinearGradient(colors: [Color(0xFF1565C0), Color(0xFF4527A0)], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
                   color: msg.isUser ? null : (isDark ? const Color(0xFF141821) : Colors.white),
                   borderRadius: BorderRadius.only(topLeft: const Radius.circular(18), topRight: const Radius.circular(18), bottomLeft: Radius.circular(msg.isUser ? 18 : 4), bottomRight: Radius.circular(msg.isUser ? 4 : 18)),
-                  border: msg.isUser ? null : Border.all(color: Colors.blueAccent.withValues(alpha: 0.14)),
+                  border: msg.isUser ? null : Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.14)),
                   boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 8, offset: const Offset(0, 3))],
                 ),
                 child: SelectableText(msg.text, style: TextStyle(color: msg.isUser ? Colors.white : Colors.white70, fontSize: 13, height: 1.55)),
@@ -797,7 +808,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
             ),
             if (msg.isUser) ...[
               const SizedBox(width: 8),
-              Container(padding: const EdgeInsets.all(7), decoration: BoxDecoration(color: Colors.blueAccent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)), child: const Icon(Icons.person_rounded, color: Colors.blueAccent, size: 14)),
+              Container(padding: const EdgeInsets.all(7), decoration: BoxDecoration(color: const Color(0xFF3FA9F5).withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)), child: const Icon(Icons.person_rounded, color: Color(0xFF3FA9F5), size: 14)),
             ],
           ],
         ),
@@ -815,7 +826,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
       child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
         Container(
           padding: const EdgeInsets.all(7),
-          decoration: BoxDecoration(gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.purpleAccent]), borderRadius: BorderRadius.circular(10)),
+          decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF3FA9F5), Color(0xFF00E5FF)]), borderRadius: BorderRadius.circular(10)),
           child: const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 14),
         ),
         const SizedBox(width: 8),
@@ -825,8 +836,8 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF141821) : Colors.white,
               borderRadius: const BorderRadius.only(topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomLeft: Radius.circular(4), bottomRight: Radius.circular(18)),
-              border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.28)),
-              boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.07), blurRadius: 10)],
+              border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.28)),
+              boxShadow: [BoxShadow(color: const Color(0xFF3FA9F5).withValues(alpha: 0.07), blurRadius: 10)],
             ),
             child: _streamingBotMessage.isEmpty
               ? AnimatedBuilder(
@@ -835,7 +846,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
                 )
               : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Flexible(child: Text(_streamingBotMessage, style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.55))),
-                  AnimatedBuilder(animation: _dotController, builder: (context, child) => Text('|', style: TextStyle(color: Colors.blueAccent.withValues(alpha: _dotController.value), fontSize: 18, fontWeight: FontWeight.bold))),
+                  AnimatedBuilder(animation: _dotController, builder: (context, child) => Text('|', style: TextStyle(color: const Color(0xFF3FA9F5).withValues(alpha: _dotController.value), fontSize: 18, fontWeight: FontWeight.bold))),
                 ]),
           ),
         ),
@@ -850,7 +861,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
         final val = math.sin((_dotController.value + phase) * math.pi).clamp(0.0, 1.0);
         return Transform.translate(
           offset: Offset(0, -3 * val),
-          child: Container(width: 6, height: 6, decoration: BoxDecoration(color: Colors.blueAccent.withValues(alpha: 0.4 + 0.6 * val), shape: BoxShape.circle)),
+          child: Container(width: 6, height: 6, decoration: BoxDecoration(color: const Color(0xFF3FA9F5).withValues(alpha: 0.4 + 0.6 * val), shape: BoxShape.circle)),
         );
       },
     );
@@ -861,8 +872,8 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.95) : Colors.white.withValues(alpha: 0.95),
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.28)),
-        boxShadow: [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.06), blurRadius: 12)],
+        border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.28)),
+        boxShadow: [BoxShadow(color: const Color(0xFF3FA9F5).withValues(alpha: 0.06), blurRadius: 12)],
       ),
       child: Row(children: [
         Expanded(
@@ -883,7 +894,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
         Padding(
           padding: const EdgeInsets.only(right: 10),
           child: _isChatLoading
-            ? const Padding(padding: EdgeInsets.all(10), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.blueAccent)))
+            ? const Padding(padding: EdgeInsets.all(10), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF3FA9F5))))
             : ResponsiveButton(
                 onTap: () => _sendChatMessage(_chatController.text),
                 child: AnimatedBuilder(
@@ -891,9 +902,9 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
                   builder: (context, child) => Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.purpleAccent]),
+                      gradient: const LinearGradient(colors: [Color(0xFF3FA9F5), Color(0xFF00E5FF)]),
                       borderRadius: BorderRadius.circular(14),
-                      boxShadow: _sessionId.isNotEmpty ? [BoxShadow(color: Colors.blueAccent.withValues(alpha: 0.28 + _pulseController.value * 0.15), blurRadius: 10)] : [],
+                      boxShadow: _sessionId.isNotEmpty ? [BoxShadow(color: const Color(0xFF3FA9F5).withValues(alpha: 0.28 + _pulseController.value * 0.15), blurRadius: 10)] : [],
                     ),
                     child: const Icon(Icons.send_rounded, color: Colors.white, size: 18),
                   ),
@@ -913,12 +924,12 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.8),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.32)),
+            border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.32)),
           ),
           child: const Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.refresh_rounded, color: Colors.blueAccent, size: 18),
+            Icon(Icons.refresh_rounded, color: Color(0xFF3FA9F5), size: 18),
             SizedBox(width: 8),
-            Text('Analyze Another APK', style: TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold, fontSize: 14)),
+            Text('Analyze Another APK', style: TextStyle(color: Color(0xFF3FA9F5), fontWeight: FontWeight.bold, fontSize: 14)),
           ]),
         ),
       ),
