@@ -8,7 +8,7 @@ class ApiConfig {
   // ──────────────────────────────────────────────
   // CHANGE THIS to your deployed URL for production
   // ──────────────────────────────────────────────
-  static const String baseUrl = 'http://172.21.255.52:5000';
+  static const String baseUrl = 'http://10.135.109.52:5000';
 
   // Endpoints
   static String get scanEndpoint => '$baseUrl/api/scan';
