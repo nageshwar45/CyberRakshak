@@ -11,6 +11,7 @@ import 'animated_button.dart';
 import 'entrance_fader.dart';
 import 'api_service.dart';
 import 'scan_history_service.dart';
+import 'hash_service.dart';
 
 class ScanPage extends StatefulWidget {
   final String? initialApkPath;
@@ -29,6 +30,14 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
 
   ScanResult? _scanResult;
   String? _errorMessage;
+
+  // Hash Vault state
+  bool _isHashing = false;
+  bool _showVaultCard = false;
+  VaultEntry? _vaultEntry;
+  String? _currentApkHash;
+  String? _pendingApkPath;
+  int? _pendingApkSize;
 
   late AnimationController _scanSpinController;
   late AnimationController _scanPulseController;
@@ -101,6 +110,19 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
                 children: [
                   const SizedBox(height: 25),
                   EntranceFader(delay: const Duration(milliseconds: 100), child: ResponsiveButton(onTap: () => _showUploadBottomSheet(context, isDark, s), child: _buildDropApkCard(isDark, s))),
+                  // Hashing indicator
+                  if (_isHashing) ...[
+                    const SizedBox(height: 25),
+                    _buildHashingIndicator(isDark),
+                  ],
+                  // Vault Decision Card
+                  if (_showVaultCard && _vaultEntry != null) ...[
+                    const SizedBox(height: 25),
+                    EntranceFader(
+                      duration: const Duration(milliseconds: 600),
+                      child: _buildVaultDecisionCard(isDark, s),
+                    ),
+                  ],
                   const SizedBox(height: 45),
                   EntranceFader(
                     delay: const Duration(milliseconds: 300),
@@ -130,6 +152,312 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
             ),
           ),
           if (_showReport) _buildReportModal(isDark, s),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHashingIndicator(bool isDark) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C) : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 24, height: 24,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              color: const Color(0xFF3FA9F5),
+              backgroundColor: Colors.grey.withValues(alpha: 0.15),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _currentStatus,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white : const Color(0xFF081B3A),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _scanningFileName ?? '',
+                  style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVaultDecisionCard(bool isDark, S s) {
+    final vault = _vaultEntry!;
+    final isThreat = vault.isThreat;
+    final statusColor = isThreat ? const Color(0xFFF44336) : const Color(0xFF4CAF50);
+    final timeAgo = ScanHistoryService.timeAgo(vault.lastScannedAt);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C) : Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: const Color(0xFF9C27B0).withValues(alpha: 0.3), width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF9C27B0).withValues(alpha: 0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          // Header — vault icon + title
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      const Color(0xFF9C27B0).withValues(alpha: 0.15),
+                      const Color(0xFF3FA9F5).withValues(alpha: 0.1),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Icon(Icons.fingerprint_rounded, color: Color(0xFF9C27B0), size: 28),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'APK Already Analyzed',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF081B3A),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'SHA-256: ${HashService.formatHash(_currentApkHash ?? '')}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontFamily: 'monospace',
+                        color: Colors.grey[500],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // APK info bar
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: isDark ? Colors.black.withValues(alpha: 0.2) : const Color(0xFFF8FAFF),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.android_rounded, color: Color(0xFF4CAF50), size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    vault.filename,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white : const Color(0xFF081B3A),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (vault.fileSizeBytes > 0)
+                  Text(
+                    HashService.formatFileSize(vault.fileSizeBytes),
+                    style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Score cards row
+          Row(
+            children: [
+              Expanded(
+                child: _buildVaultScoreChip(
+                  'Static',
+                  '${vault.staticScore.toStringAsFixed(1)}/100',
+                  vault.staticScore >= 50 ? const Color(0xFFF44336) : const Color(0xFF4CAF50),
+                  isDark,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildVaultScoreChip(
+                  'Dynamic',
+                  '${vault.dynamicScore.toStringAsFixed(1)}/100',
+                  vault.dynamicScore >= 50 ? const Color(0xFFF44336) : const Color(0xFF4CAF50),
+                  isDark,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildVaultScoreChip(
+                  'Threat',
+                  vault.threatLevel,
+                  isThreat ? const Color(0xFFF44336) : const Color(0xFF4CAF50),
+                  isDark,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Community intelligence
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: isDark ? Colors.black.withValues(alpha: 0.15) : const Color(0xFFF5F0FF),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.people_rounded, size: 16, color: Colors.grey[600]),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Community Intelligence',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white70 : Colors.black87,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _buildCommunityRow(Icons.bar_chart_rounded, 'Scanned by ${vault.scanCount} users', isDark),
+                _buildCommunityRow(Icons.access_time_rounded, 'Last verified: $timeAgo', isDark),
+                _buildCommunityRow(
+                  vault.llmAnalysis.isNotEmpty ? Icons.smart_toy_rounded : Icons.smart_toy_outlined,
+                  vault.llmAnalysis.isNotEmpty ? 'Lab Blueprint: Available' : 'Lab Blueprint: Not available',
+                  isDark,
+                ),
+                _buildCommunityRow(Icons.security_rounded, 'Engine v${vault.engineVersion}', isDark),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Action buttons
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _useCachedResults,
+              icon: const Icon(Icons.bolt_rounded, size: 20),
+              label: const Text('VIEW CACHED RESULTS', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF4CAF50),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                elevation: 4,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Instant • Full Report • Lab Ready',
+            style: TextStyle(fontSize: 10, color: Colors.grey[500]),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => _forceFreshScan(s),
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('SCAN FRESH', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF9C27B0),
+                side: const BorderSide(color: Color(0xFF9C27B0), width: 1.5),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Re-analyze with latest engines (~3-5 min)',
+            style: TextStyle(fontSize: 10, color: Colors.grey[500]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVaultScoreChip(String label, String value, Color color, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
+      ),
+      child: Column(
+        children: [
+          Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.grey[600])),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCommunityRow(IconData icon, String text, bool isDark) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Icon(icon, size: 14, color: const Color(0xFF9C27B0).withValues(alpha: 0.7)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 12, color: isDark ? Colors.white60 : Colors.grey[700]),
+            ),
+          ),
         ],
       ),
     );
@@ -603,17 +931,87 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
       if (result != null && result.files.single.path != null) {
         String filePath = result.files.single.path!;
         String fileName = result.files.single.name;
+        int fileSize = result.files.single.size;
         if (!context.mounted) return;
-        _startQuickScan(filePath, fileName, s);
+
+        // === HASH VAULT CHECK ===
+        setState(() {
+          _isHashing = true;
+          _scanningFileName = fileName;
+          _currentStatus = 'Computing SHA-256 fingerprint...';
+          _pendingApkPath = filePath;
+          _pendingApkSize = fileSize;
+          _errorMessage = null;
+          _scanResult = null;
+          _showReport = false;
+          _showVaultCard = false;
+          _vaultEntry = null;
+        });
+
+        // Compute SHA-256 hash
+        final hash = await HashService.computeHash(filePath);
+        _currentApkHash = hash;
+
+        if (!mounted) return;
+        setState(() => _currentStatus = 'Checking APK Vault...');
+
+        // Check vault for cached results
+        final vaultEntry = await HashService.lookupHash(hash);
+
+        if (!mounted) return;
+
+        if (vaultEntry != null) {
+          // Hash found! Show decision card
+          setState(() {
+            _isHashing = false;
+            _showVaultCard = true;
+            _vaultEntry = vaultEntry;
+          });
+        } else {
+          // New APK — proceed directly to scan
+          setState(() {
+            _isHashing = false;
+            _showVaultCard = false;
+          });
+          _startQuickScan(filePath, fileName, s, apkHash: hash, apkSize: fileSize);
+        }
       }
     } catch (e) {
       if (!context.mounted) return;
+      setState(() => _isHashing = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("${s.saveFailed} $e")));
     }
   }
 
+  /// Use cached results from the vault (user chose "View Cached Results").
+  void _useCachedResults() {
+    if (_vaultEntry == null) return;
+    final result = _vaultEntry!.toScanResult();
+
+    // Record the vault hit (increments scan_count)
+    if (_currentApkHash != null) {
+      HashService.recordVaultHit(_currentApkHash!);
+    }
+
+    // Save to user's personal history
+    ScanHistoryService.saveScanResult(result);
+
+    setState(() {
+      _showVaultCard = false;
+      _scanResult = result;
+      _showReport = true;
+    });
+  }
+
+  /// Force a fresh scan (user chose "Scan Fresh" on the vault card).
+  void _forceFreshScan(S s) {
+    if (_pendingApkPath == null || _scanningFileName == null) return;
+    setState(() => _showVaultCard = false);
+    _startQuickScan(_pendingApkPath!, _scanningFileName!, s, apkHash: _currentApkHash, apkSize: _pendingApkSize);
+  }
+
   /// Connects to the Flask backend for a quick static+dynamic scan.
-  void _startQuickScan(String filePath, String fileName, S s) async {
+  void _startQuickScan(String filePath, String fileName, S s, {String? apkHash, int? apkSize}) async {
     // Reset state
     setState(() {
       _isScanning = true;
@@ -622,6 +1020,7 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
       _currentStatus = s.scanStatusConn;
       _scanResult = null;
       _errorMessage = null;
+      _showVaultCard = false;
     });
 
     try {
@@ -638,11 +1037,21 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
 
       if (!mounted) return;
 
-      // Save to history
-      await ScanHistoryService.saveScanResult(result);
+      // Save to user's personal history
+      final finalResult = apkHash != null ? result.copyWith(apkHash: apkHash) : result;
+      await ScanHistoryService.saveScanResult(finalResult);
+
+      // Save to global Hash Vault
+      if (apkHash != null) {
+        await HashService.saveToVault(
+          sha256Hash: apkHash,
+          result: finalResult,
+          fileSizeBytes: apkSize,
+        );
+      }
 
       setState(() {
-        _scanResult = result;
+        _scanResult = finalResult;
         _isScanning = false;
         _showReport = true;
       });

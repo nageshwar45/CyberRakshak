@@ -8,6 +8,8 @@ import 'api_service.dart';
 import 'animated_button.dart';
 import 'entrance_fader.dart';
 import 'utils.dart';
+import 'hash_service.dart';
+import 'scan_history_service.dart';
 
 class _ChatMessage {
   final bool isUser;
@@ -43,6 +45,13 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
   final ScrollController _scrollController = ScrollController();
   bool _isChatLoading = false;
   String _streamingBotMessage = '';
+
+  // Hash Vault state
+  bool _isHashing = false;
+  bool _showVaultCard = false;
+  VaultEntry? _vaultEntry;
+  String? _currentApkHash;
+  String? _pendingApkPath;
 
   late AnimationController _neuralController;
   late AnimationController _pulseController;
@@ -110,7 +119,73 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
     final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['apk']);
     if (result == null || result.files.single.path == null) return;
     _apkName = result.files.single.name;
-    await _runLabAnalyze(result.files.single.path!);
+    final filePath = result.files.single.path!;
+    final fileSize = result.files.single.size;
+
+    // === HASH VAULT CHECK ===
+    setState(() {
+      _isHashing = true;
+      _showVaultCard = false;
+      _vaultEntry = null;
+      _pendingApkPath = filePath;
+    });
+
+    try {
+      final hash = await HashService.computeHash(filePath);
+      _currentApkHash = hash;
+
+      if (!mounted) return;
+
+      final vaultEntry = await HashService.lookupHash(hash);
+
+      if (!mounted) return;
+
+      if (vaultEntry != null && vaultEntry.llmAnalysis.isNotEmpty) {
+        // Cached lab data available — show decision card
+        setState(() {
+          _isHashing = false;
+          _showVaultCard = true;
+          _vaultEntry = vaultEntry;
+        });
+      } else {
+        // No cached lab data — proceed to fresh analysis
+        setState(() {
+          _isHashing = false;
+          _showVaultCard = false;
+        });
+        await _runLabAnalyze(filePath);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isHashing = false);
+      await _runLabAnalyze(filePath);
+    }
+  }
+
+  /// Use cached lab results from the vault.
+  void _useCachedLabResults() {
+    if (_vaultEntry == null) return;
+    final vault = _vaultEntry!;
+
+    // Record vault hit
+    if (_currentApkHash != null) {
+      HashService.recordVaultHit(_currentApkHash!);
+    }
+
+    setState(() {
+      _showVaultCard = false;
+      _blueprint = vault.appBlueprint;
+      _llmReport = vault.llmAnalysis;
+      _sessionId = ''; // No chat session for cached results
+      _phase = _LabPhase.done;
+    });
+  }
+
+  /// Force a fresh lab analysis.
+  void _forceFreshLabScan() async {
+    if (_pendingApkPath == null) return;
+    setState(() => _showVaultCard = false);
+    await _runLabAnalyze(_pendingApkPath!);
   }
 
   Future<void> _runLabAnalyze(String filePath) async {
@@ -158,6 +233,24 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
           _sessionId = sessionId;
           _phase = _LabPhase.done;
         });
+
+        // Save to Hash Vault (if we have a hash)
+        if (_currentApkHash != null && _llmReport.isNotEmpty) {
+          final scanResult = ScanResult(
+            filename: _apkName,
+            staticScore: 0,
+            dynamicScore: 0,
+            permissions: [],
+            llmAnalysis: _llmReport,
+            llmPrompt: '',
+            appBlueprint: _blueprint,
+          );
+          HashService.saveToVault(
+            sha256Hash: _currentApkHash!,
+            result: scanResult,
+          );
+        }
+
         _scrollToBottom();
       },
       onError: (msg) {
@@ -292,7 +385,21 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
               const SizedBox(height: 12),
               _buildHeroHeader(isDark),
               const SizedBox(height: 20),
-              if (_phase == _LabPhase.idle) ...[_buildUploadCard(isDark), const SizedBox(height: 30)],
+              if (_phase == _LabPhase.idle) ...[
+                if (_isHashing) ...[
+                  _buildHashingIndicator(isDark),
+                  const SizedBox(height: 30),
+                ] else if (_showVaultCard && _vaultEntry != null) ...[
+                  EntranceFader(
+                    duration: const Duration(milliseconds: 600),
+                    child: _buildVaultDecisionCard(isDark),
+                  ),
+                  const SizedBox(height: 30),
+                ] else ...[
+                  _buildUploadCard(isDark),
+                  const SizedBox(height: 30),
+                ],
+              ],
               if (_phase == _LabPhase.uploading || _phase == _LabPhase.blueprint) ...[_buildNeuralWaitCard(isDark), const SizedBox(height: 24)],
               if (_blueprint.isNotEmpty) ...[_buildBlueprintDashboard(isDark), const SizedBox(height: 20)],
               if (_llmReport.isNotEmpty || _phase == _LabPhase.streaming) ...[_buildLlmReportCard(isDark), const SizedBox(height: 20)],
@@ -354,6 +461,268 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
               ),
           ]),
         ),
+      ),
+    );
+  }
+
+  Widget _buildHashingIndicator(bool isDark) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C).withValues(alpha: 0.7) : Colors.white.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.35), width: 1.5),
+      ),
+      child: Column(
+        children: [
+          SizedBox(
+            width: 40, height: 40,
+            child: CircularProgressIndicator(
+              strokeWidth: 3.5,
+              color: const Color(0xFF3FA9F5),
+              backgroundColor: Colors.grey.withValues(alpha: 0.15),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'Computing SHA-256 fingerprint...',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white : const Color(0xFF081B3A),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _apkName,
+            style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVaultDecisionCard(bool isDark) {
+    final vault = _vaultEntry!;
+    final timeAgo = ScanHistoryService.timeAgo(vault.lastScannedAt);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C) : Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: const Color(0xFF9C27B0).withValues(alpha: 0.3), width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF9C27B0).withValues(alpha: 0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          // Header — vault icon + title
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      const Color(0xFF9C27B0).withValues(alpha: 0.15),
+                      const Color(0xFF3FA9F5).withValues(alpha: 0.1),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Icon(Icons.fingerprint_rounded, color: Color(0xFF9C27B0), size: 28),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Lab Data Available',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF081B3A),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'SHA-256: ${HashService.formatHash(_currentApkHash ?? '')}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontFamily: 'monospace',
+                        color: Colors.grey[500],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // APK info bar
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: isDark ? Colors.black.withValues(alpha: 0.2) : const Color(0xFFF8FAFF),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.science_rounded, color: Color(0xFF3FA9F5), size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    vault.filename,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white : const Color(0xFF081B3A),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (vault.fileSizeBytes > 0)
+                  Text(
+                    HashService.formatFileSize(vault.fileSizeBytes),
+                    style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Community intelligence
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: isDark ? Colors.black.withValues(alpha: 0.15) : const Color(0xFFF5F0FF),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.people_rounded, size: 16, color: Colors.grey[600]),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Community Intelligence',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white70 : Colors.black87,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.bar_chart_rounded, size: 14, color: const Color(0xFF9C27B0).withValues(alpha: 0.7)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Scanned by ${vault.scanCount} users',
+                          style: TextStyle(fontSize: 12, color: isDark ? Colors.white60 : Colors.grey[700]),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.access_time_rounded, size: 14, color: const Color(0xFF9C27B0).withValues(alpha: 0.7)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Last verified: $timeAgo',
+                          style: TextStyle(fontSize: 12, color: isDark ? Colors.white60 : Colors.grey[700]),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.code_rounded, size: 14, color: const Color(0xFF9C27B0).withValues(alpha: 0.7)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Full Blueprint Available',
+                          style: TextStyle(fontSize: 12, color: isDark ? Colors.white60 : Colors.grey[700]),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Action buttons
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _useCachedLabResults,
+              icon: const Icon(Icons.bolt_rounded, size: 20),
+              label: const Text('OPEN CACHED LAB', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF3FA9F5),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                elevation: 4,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Instant • No waiting',
+            style: TextStyle(fontSize: 10, color: Colors.grey[500]),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _forceFreshLabScan,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('RE-EXTRACT FRESH', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF9C27B0),
+                side: const BorderSide(color: Color(0xFF9C27B0), width: 1.5),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Re-run Brain 3 extraction (~2-3 min)',
+            style: TextStyle(fontSize: 10, color: Colors.grey[500]),
+          ),
+        ],
       ),
     );
   }

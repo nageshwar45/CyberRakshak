@@ -20,6 +20,7 @@ class ScanResult {
   final Map<String, dynamic> appBlueprint;
   final Map<String, dynamic> timings;
   final DateTime scannedAt;
+  final String? apkHash;
 
   ScanResult({
     required this.filename,
@@ -30,16 +31,42 @@ class ScanResult {
     this.llmPrompt = '',
     this.appBlueprint = const {},
     this.timings = const {},
+    this.apkHash,
     DateTime? scannedAt,
   }) : scannedAt = scannedAt ?? DateTime.now();
 
-  /// Overall threat level based on scores.
   String get threatLevel {
     final maxScore = staticScore > dynamicScore ? staticScore : dynamicScore;
     if (maxScore >= 75) return 'CRITICAL';
     if (maxScore >= 50) return 'HIGH';
     if (maxScore >= 25) return 'MEDIUM';
     return 'LOW';
+  }
+
+  ScanResult copyWith({
+    String? filename,
+    double? staticScore,
+    double? dynamicScore,
+    List<String>? permissions,
+    String? llmAnalysis,
+    String? llmPrompt,
+    Map<String, dynamic>? appBlueprint,
+    Map<String, dynamic>? timings,
+    DateTime? scannedAt,
+    String? apkHash,
+  }) {
+    return ScanResult(
+      filename: filename ?? this.filename,
+      staticScore: staticScore ?? this.staticScore,
+      dynamicScore: dynamicScore ?? this.dynamicScore,
+      permissions: permissions ?? this.permissions,
+      llmAnalysis: llmAnalysis ?? this.llmAnalysis,
+      llmPrompt: llmPrompt ?? this.llmPrompt,
+      appBlueprint: appBlueprint ?? this.appBlueprint,
+      timings: timings ?? this.timings,
+      scannedAt: scannedAt ?? this.scannedAt,
+      apkHash: apkHash ?? this.apkHash,
+    );
   }
 
   bool get isThreat => staticScore >= 50 || dynamicScore >= 50;
@@ -53,6 +80,7 @@ class ScanResult {
     'llm_prompt': llmPrompt,
     'app_blueprint': appBlueprint,
     'timings': timings,
+    'apk_hash': apkHash,
     'scanned_at': scannedAt.toIso8601String(),
   };
 
@@ -65,6 +93,7 @@ class ScanResult {
     llmPrompt: json['llm_prompt'] ?? '',
     appBlueprint: Map<String, dynamic>.from(json['app_blueprint'] ?? {}),
     timings: Map<String, dynamic>.from(json['timings'] ?? {}),
+    apkHash: json['apk_hash'],
     scannedAt: json['scanned_at'] != null
         ? DateTime.tryParse(json['scanned_at']) ?? DateTime.now()
         : DateTime.now(),
