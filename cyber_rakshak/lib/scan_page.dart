@@ -13,7 +13,8 @@ import 'api_service.dart';
 import 'scan_history_service.dart';
 
 class ScanPage extends StatefulWidget {
-  const ScanPage({super.key});
+  final String? initialApkPath;
+  const ScanPage({super.key, this.initialApkPath});
 
   @override
   State<ScanPage> createState() => _ScanPageState();
@@ -37,6 +38,13 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
     super.initState();
     _scanSpinController = AnimationController(vsync: this, duration: const Duration(seconds: 3))..repeat();
     _scanPulseController = AnimationController(vsync: this, duration: const Duration(milliseconds: 800))..repeat(reverse: true);
+    
+    if (widget.initialApkPath != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final fileName = widget.initialApkPath!.split(Platform.pathSeparator).last;
+        _startQuickScan(widget.initialApkPath!, fileName, S.of(context));
+      });
+    }
   }
 
   @override
@@ -308,49 +316,78 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
           ? [
               AnimatedBuilder(
                 animation: Listenable.merge([_scanSpinController, _scanPulseController]),
-                builder: (context, child) => Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Container(
-                      width: 100, height: 100,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: primaryColor.withValues(alpha: 0.1 + _scanPulseController.value * 0.1),
-                          width: 1,
-                        ),
-                      ),
-                    ),
-                    Transform.rotate(
-                      angle: _scanSpinController.value * 2 * math.pi,
-                      child: Container(
-                        width: 78, height: 78,
+                builder: (context, child) {
+                  final pulse = _scanPulseController.value;
+                  final spin = _scanSpinController.value;
+                  return Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      // Outer radiating glowing rings
+                      Container(
+                        width: 130 + (pulse * 20),
+                        height: 130 + (pulse * 20),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: SweepGradient(
-                            colors: [primaryColor.withValues(alpha: 0), primaryColor.withValues(alpha: 0.6)],
+                          border: Border.all(color: primaryColor.withValues(alpha: 0.1 * (1 - pulse)), width: 2),
+                        ),
+                      ),
+                      Container(
+                        width: 110 + (pulse * 15),
+                        height: 110 + (pulse * 15),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: primaryColor.withValues(alpha: 0.2 * (1 - pulse)), width: 3),
+                        ),
+                      ),
+                      // The radar sweep
+                      Transform.rotate(
+                        angle: spin * 2 * math.pi,
+                        child: Container(
+                          width: 90, height: 90,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: SweepGradient(
+                              colors: [Colors.transparent, primaryColor.withValues(alpha: 0.8)],
+                              stops: const [0.5, 1.0],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    Container(
-                      width: 78, height: 78,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: primaryColor.withValues(alpha: 0.25), width: 1.5),
+                      // Inner glowing core
+                      Container(
+                        width: 80, height: 80,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isDark ? const Color(0xFF12151C) : Colors.white,
+                          border: Border.all(color: primaryColor.withValues(alpha: 0.4), width: 2),
+                          boxShadow: [
+                            BoxShadow(color: primaryColor.withValues(alpha: 0.3 * pulse), blurRadius: 25, spreadRadius: 5)
+                          ],
+                        ),
                       ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.all(13),
-                      decoration: BoxDecoration(
-                        color: primaryColor.withValues(alpha: 0.12 + _scanPulseController.value * 0.08),
-                        shape: BoxShape.circle,
-                        boxShadow: [BoxShadow(color: primaryColor.withValues(alpha: 0.25 * _scanPulseController.value), blurRadius: 16, spreadRadius: 2)],
+                      // Scanning Shield Icon
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: primaryColor.withValues(alpha: 0.15 + pulse * 0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.shield_rounded, color: primaryColor, size: 38),
                       ),
-                      child: Icon(Icons.shield_rounded, color: primaryColor, size: 30),
-                    ),
-                  ],
-                ),
+                      // Horizontal scanning laser moving up and down over the shield
+                      Positioned(
+                        top: 25 + (math.sin(spin * 2 * math.pi) * 35 + 35),
+                        child: Container(
+                          width: 60, height: 2,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF00E5FF),
+                            boxShadow: [BoxShadow(color: const Color(0xFF00E5FF).withValues(alpha: 0.8), blurRadius: 8, spreadRadius: 2)],
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 14),
               Text(

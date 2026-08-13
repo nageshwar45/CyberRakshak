@@ -1,80 +1,13 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:file_picker/file_picker.dart';
 import 'api_service.dart';
 import 'animated_button.dart';
 import 'entrance_fader.dart';
 import 'utils.dart';
-
-class _ProfessionalScannerPainter extends CustomPainter {
-  final double progress;
-  final double pulse;
-
-  _ProfessionalScannerPainter(this.progress, this.pulse);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2.2;
-
-    // Background concentric rings
-    final ringPaint = Paint()
-      ..color = const Color(0xFF3FA9F5).withValues(alpha: 0.1)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-    canvas.drawCircle(center, radius, ringPaint);
-    canvas.drawCircle(center, radius * 0.7, ringPaint);
-    canvas.drawCircle(center, radius * 0.4, ringPaint);
-
-    // Crosshairs
-    final linePaint = Paint()
-      ..color = const Color(0xFF3FA9F5).withValues(alpha: 0.1)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-    canvas.drawLine(Offset(center.dx, center.dy - radius - 10), Offset(center.dx, center.dy + radius + 10), linePaint);
-    canvas.drawLine(Offset(center.dx - radius - 10, center.dy), Offset(center.dx + radius + 10, center.dy), linePaint);
-
-    // Rotating Radar Sweep
-    final sweepPaint = Paint()
-      ..shader = SweepGradient(
-        center: Alignment.center,
-        startAngle: 0.0,
-        endAngle: math.pi / 2,
-        colors: [
-          const Color(0xFF3FA9F5).withValues(alpha: 0.0),
-          const Color(0xFF3FA9F5).withValues(alpha: 0.5),
-        ],
-        transform: GradientRotation(progress * 2 * math.pi),
-      ).createShader(Rect.fromCircle(center: center, radius: radius))
-      ..style = PaintingStyle.fill;
-    canvas.drawArc(Rect.fromCircle(center: center, radius: radius), progress * 2 * math.pi, math.pi / 2, true, sweepPaint);
-
-    // Outer thick arc
-    final arcPaint = Paint()
-      ..color = const Color(0xFF3FA9F5).withValues(alpha: 0.8)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.0
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(Rect.fromCircle(center: center, radius: radius), progress * 2 * math.pi + math.pi / 2, math.pi / 4, false, arcPaint);
-    canvas.drawArc(Rect.fromCircle(center: center, radius: radius * 0.7), -progress * 2 * math.pi, math.pi / 3, false, arcPaint..color = const Color(0xFF00E5FF).withValues(alpha: 0.6));
-
-    // Center pulsing core
-    final corePaint = Paint()
-      ..color = const Color(0xFF00E5FF).withValues(alpha: 0.2 + pulse * 0.3)
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(center, radius * 0.15, corePaint);
-    final coreBorder = Paint()
-      ..color = const Color(0xFF00E5FF).withValues(alpha: 0.8)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-    canvas.drawCircle(center, radius * 0.15, coreBorder);
-  }
-
-  @override
-  bool shouldRepaint(_ProfessionalScannerPainter old) => true;
-}
 
 class _ChatMessage {
   final bool isUser;
@@ -89,7 +22,8 @@ enum _LabPhase { idle, uploading, blueprint, streaming, done, error }
 class CyberLabPage extends StatefulWidget {
   final bool showBackButton;
   final VoidCallback? onBack;
-  const CyberLabPage({super.key, this.showBackButton = true, this.onBack});
+  final String? initialApkPath;
+  const CyberLabPage({super.key, this.showBackButton = true, this.onBack, this.initialApkPath});
 
   @override
   State<CyberLabPage> createState() => _CyberLabPageState();
@@ -144,6 +78,13 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
     _dotController = AnimationController(vsync: this, duration: const Duration(milliseconds: 600))..repeat(reverse: true);
     _shimmerController = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat();
     _shimmerAnim = Tween<double>(begin: -1.5, end: 1.5).animate(CurvedAnimation(parent: _shimmerController, curve: Curves.easeInOut));
+    
+    if (widget.initialApkPath != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _apkName = widget.initialApkPath!.split(Platform.pathSeparator).last;
+        _runLabAnalyze(widget.initialApkPath!);
+      });
+    }
   }
 
   @override
@@ -397,9 +338,9 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('AI Deep Investigation', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.white)),
+                Text('AI Deep Investigation', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A))),
                 const SizedBox(height: 3),
-                Text('Unmask what an APK hides — then chat with it.', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                Text('Unmask what an APK hides — then chat with it.', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey.shade400 : Colors.grey.shade700)),
               ]),
             ),
             if (_phase != _LabPhase.idle && _phase != _LabPhase.done && _phase != _LabPhase.error)
@@ -467,9 +408,9 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
                 ),
               ]),
               const SizedBox(height: 22),
-              const Text('Drop APK for Deep AI Investigation', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white), textAlign: TextAlign.center),
+              Text('Drop APK for Deep AI Investigation', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF081B3A)), textAlign: TextAlign.center),
               const SizedBox(height: 8),
-              Text('Brain 3 decompiles, extracts blueprint,\ndetects framework & streams full AI threat report.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey.shade500, height: 1.5)),
+              Text('Brain 3 decompiles, extracts blueprint,\ndetects framework & streams full AI threat report.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: isDark ? Colors.grey.shade500 : Colors.grey.shade600, height: 1.5)),
               const SizedBox(height: 26),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 14),
@@ -497,29 +438,127 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
       child: Container(
         padding: const EdgeInsets.all(22),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0A0D14).withValues(alpha: 0.95) : Colors.white.withValues(alpha: 0.95),
+          gradient: const RadialGradient(
+            center: Alignment.topCenter,
+            radius: 1.5,
+            colors: [
+              Color(0xFF102A43), // Deep tech blue at the top
+              Color(0xFF0A0D14), // Almost black at the bottom
+            ],
+          ),
           borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.25)),
-          boxShadow: [BoxShadow(color: const Color(0xFF3FA9F5).withValues(alpha: 0.08), blurRadius: 20)],
+          border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.3)),
+          boxShadow: [
+            BoxShadow(color: const Color(0xFF00E5FF).withValues(alpha: 0.15), blurRadius: 30, spreadRadius: -5),
+          ],
         ),
         child: Column(children: [
           AnimatedBuilder(
             animation: Listenable.merge([_neuralController, _pulseController]),
-            builder: (context, child) => SizedBox(
-              height: 170,
-              child: CustomPaint(
-                painter: _ProfessionalScannerPainter(_neuralController.value, _pulseController.value),
-                child: Center(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.security_rounded, color: Color(0xFF00E5FF), size: 24),
-                    const SizedBox(height: 4),
-                    Text('ANALYZING',
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold,
-                        color: const Color(0xFF00E5FF).withValues(alpha: 0.7 + _pulseController.value * 0.3), letterSpacing: 2)),
-                  ]),
+            builder: (context, child) {
+              final spin = _neuralController.value * 2 * math.pi;
+              final pulse = _pulseController.value;
+              return SizedBox(
+                height: 170,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // Background glowing aura
+                    Container(
+                      width: 120 + (pulse * 20),
+                      height: 120 + (pulse * 20),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            const Color(0xFF00E5FF).withValues(alpha: 0.25),
+                            Colors.transparent
+                          ],
+                        ),
+                      ),
+                    ),
+                    // 3D Orbital Ring 1
+                    Transform(
+                      alignment: Alignment.center,
+                      transform: Matrix4.identity()
+                        ..setEntry(3, 2, 0.002)
+                        ..rotateX(1.2)
+                        ..rotateY(spin),
+                      child: Container(
+                        width: 140, height: 140,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.6), width: 2),
+                        ),
+                      ),
+                    ),
+                    // 3D Orbital Ring 2
+                    Transform(
+                      alignment: Alignment.center,
+                      transform: Matrix4.identity()
+                        ..setEntry(3, 2, 0.002)
+                        ..rotateY(1.2)
+                        ..rotateX(-spin),
+                      child: Container(
+                        width: 140, height: 140,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFF00E5FF).withValues(alpha: 0.6), width: 2),
+                        ),
+                      ),
+                    ),
+                    // 3D Orbital Ring 3
+                    Transform(
+                      alignment: Alignment.center,
+                      transform: Matrix4.identity()
+                        ..setEntry(3, 2, 0.002)
+                        ..rotateZ(0.5)
+                        ..rotateX(1.0)
+                        ..rotateZ(spin),
+                      child: Container(
+                        width: 140, height: 140,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFF9C27B0).withValues(alpha: 0.5), width: 2),
+                        ),
+                      ),
+                    ),
+                    // Center Brain Icon
+                    Transform.scale(
+                      scale: 0.85 + (pulse * 0.15),
+                      child: Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isDark ? const Color(0xFF12151C) : Colors.white,
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF00E5FF).withValues(alpha: 0.6 * pulse),
+                              blurRadius: 20,
+                              spreadRadius: 5,
+                            )
+                          ],
+                          border: Border.all(color: const Color(0xFF00E5FF).withValues(alpha: 0.8), width: 2),
+                        ),
+                        child: const Icon(Icons.psychology_rounded, color: Color(0xFF00E5FF), size: 45),
+                      ),
+                    ),
+                    // Analyzing Text below the core
+                    Positioned(
+                      bottom: -2,
+                      child: Text('ANALYZING',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: const Color(0xFF00E5FF).withValues(alpha: 0.7 + pulse * 0.3),
+                          letterSpacing: 2,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ),
+              );
+            },
           ),
           const SizedBox(height: 6),
           Text(_apkName, style: TextStyle(fontSize: 10, color: Colors.grey.shade500, fontFamily: 'monospace'), maxLines: 1, overflow: TextOverflow.ellipsis),

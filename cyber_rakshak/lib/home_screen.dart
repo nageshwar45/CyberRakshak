@@ -19,6 +19,10 @@ import 'animated_button.dart';
 import 'utils.dart';
 import 'entrance_fader.dart';
 import 'scan_history_service.dart';
+import 'chatbot_page.dart';
+
+import 'dart:async';
+import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.title});
@@ -41,6 +45,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   int _selectedIndex = 0;
   late AnimationController _logoController;
   final ScrollController _scrollController = ScrollController();
+  StreamSubscription? _intentDataStreamSubscription;
 
   // Real scan statistics from persistent storage
   int _totalScans = 0;
@@ -57,6 +62,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
     // Load real scan stats from persistent storage
     _loadScanStats();
+
+    _initSharingIntent();
 
     // Auto-scroll effect after entrance animations
     _triggerAutoScroll();
@@ -97,9 +104,133 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       }
     });
   }
+  void _initSharingIntent() {
+    // For sharing files coming from outside the app while the app is in the memory
+    _intentDataStreamSubscription = ReceiveSharingIntent.instance.getMediaStream().listen((List<SharedMediaFile> value) {
+      _handleSharedFiles(value);
+    }, onError: (err) {
+      print("getIntentDataStream error: $err");
+    });
+
+    // For sharing files coming from outside the app while the app is closed
+    ReceiveSharingIntent.instance.getInitialMedia().then((List<SharedMediaFile> value) {
+      _handleSharedFiles(value);
+      ReceiveSharingIntent.instance.reset();
+    });
+  }
+
+  void _handleSharedFiles(List<SharedMediaFile> files) {
+    if (files.isEmpty) return;
+    
+    String path = files.first.path;
+    
+    if (path.toLowerCase().endsWith('.apk') || files.first.mimeType?.contains('vnd.android.package-archive') == true) {
+      _showIntentActionBottomSheet(path);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Only APK files are supported for Threat Detection and CyberLab.')),
+      );
+    }
+  }
+
+  void _showIntentActionBottomSheet(String apkPath) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF12151C) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.3), borderRadius: BorderRadius.circular(10))),
+              const SizedBox(height: 20),
+              Text(
+                'Open APK with CyberRakshak',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Choose how you want to analyze this file.',
+                style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 30),
+              
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, AppUtils.animatedRoute(CyberLabPage(initialApkPath: apkPath)));
+                      },
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF3FA9F5).withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.3)),
+                        ),
+                        child: const Column(
+                          children: [
+                            Icon(Icons.psychology_rounded, color: Color(0xFF3FA9F5), size: 48),
+                            SizedBox(height: 12),
+                            Text('CyberLab', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF3FA9F5))),
+                            SizedBox(height: 4),
+                            Text('AI Deep Analysis', style: TextStyle(fontSize: 12, color: Colors.grey), textAlign: TextAlign.center),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, AppUtils.animatedRoute(ScanPage(initialApkPath: apkPath)));
+                      },
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF4CAF50).withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: const Color(0xFF4CAF50).withValues(alpha: 0.3)),
+                        ),
+                        child: const Column(
+                          children: [
+                            Icon(Icons.security_rounded, color: Color(0xFF4CAF50), size: 48),
+                            SizedBox(height: 12),
+                            Text('Threat Detection', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF4CAF50)), textAlign: TextAlign.center),
+                            SizedBox(height: 4),
+                            Text('Quick Malware Scan', style: TextStyle(fontSize: 12, color: Colors.grey), textAlign: TextAlign.center),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+            ],
+          ),
+        );
+      },
+    );
+  }
 
   @override
   void dispose() {
+    _intentDataStreamSubscription?.cancel();
     _logoController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -216,6 +347,36 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               floatingActionButton: _buildCentralScanButton(),
               floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
             ),
+            if (_selectedIndex == 0)
+              Positioned(
+                right: 20,
+                bottom: 100, // Above bottom nav
+                child: EntranceFader(
+                  delay: const Duration(milliseconds: 1500),
+                  duration: const Duration(milliseconds: 1000),
+                  child: FloatingActionButton(
+                    heroTag: 'chatbot_fab',
+                    onPressed: () => _navigateToPage(const ChatbotPage()),
+                    backgroundColor: Colors.transparent,
+                    elevation: 10,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF3FA9F5).withValues(alpha: 0.4),
+                            blurRadius: 15,
+                            spreadRadius: 2,
+                          ),
+                        ],
+                      ),
+                      child: ClipOval(
+                        child: Image.asset('assets/chatbot_3d_logo.png', width: 56, height: 56, fit: BoxFit.cover),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

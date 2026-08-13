@@ -18,9 +18,9 @@ class CyberAdvisory {
 }
 
 class CyberFeedService {
-  // Official CERT-In RSS Feeds
-  static const String advisoryUrl = "https://www.cert-in.org.in/rss/advisory.xml";
-  static const String vulnerabilityUrl = "https://www.cert-in.org.in/rss/vulnerability.xml";
+  // Official The Hacker News RSS Feed
+  static const String advisoryUrl = "https://feeds.feedburner.com/TheHackersNews";
+  static const String vulnerabilityUrl = "https://feeds.feedburner.com/TheHackersNews"; // Same feed as fallback
 
   Future<List<CyberAdvisory>> fetchAdvisories() async {
     try {
@@ -37,9 +37,9 @@ class CyberFeedService {
         final feed = RssFeed.parse(response.body);
         final list = feed.items?.map((item) {
           return CyberAdvisory(
-            title: item.title ?? "Security Advisory",
-            description: _stripHtml(item.description ?? "Details about new cyber threat and mitigation."),
-            link: item.link ?? "https://www.cert-in.org.in",
+            title: item.title ?? "Cybersecurity News",
+            description: _stripHtml(item.description ?? "Latest cybersecurity update from The Hacker News."),
+            link: item.link ?? "https://thehackernews.com",
             date: item.pubDate?.toString() ?? DateTime.now().toString(),
             guid: item.guid ?? item.link ?? item.title ?? "",
           );
@@ -52,7 +52,7 @@ class CyberFeedService {
         return await _fetchVulnerabilities(headers);
       }
     } catch (e) {
-      print("Error fetching CERT-In feed: $e");
+      print("Error fetching Hacker News feed: $e");
       return _getFallbackAdvisories();
     }
   }
@@ -65,9 +65,9 @@ class CyberFeedService {
         final feed = RssFeed.parse(response.body);
         return feed.items?.map((item) {
           return CyberAdvisory(
-            title: item.title ?? "Vulnerability Note",
-            description: _stripHtml(item.description ?? "Information on critical security vulnerabilities."),
-            link: item.link ?? "https://www.cert-in.org.in",
+            title: item.title ?? "Cybersecurity News",
+            description: _stripHtml(item.description ?? "Latest cybersecurity update from The Hacker News."),
+            link: item.link ?? "https://thehackernews.com",
             date: item.pubDate?.toString() ?? DateTime.now().toString(),
             guid: item.guid ?? item.link ?? item.title ?? "",
           );
@@ -85,16 +85,16 @@ class CyberFeedService {
   List<CyberAdvisory> _getFallbackAdvisories() {
     return [
       CyberAdvisory(
-        title: "CERT-In Advisory CIAD-2024-0012: Critical Malware Campaign",
-        description: "Advisory regarding ongoing phishing campaigns targeting Indian citizens using fake electricity bill payment links. Do not click on unknown SMS links.",
-        link: "https://www.cert-in.org.in",
-        date: "Today, 10:30 AM",
+        title: "Latest Cybersecurity Update",
+        description: "Check the latest threats, vulnerabilities, and data breaches on The Hacker News.",
+        link: "https://thehackernews.com",
+        date: "Today",
         guid: "fall-1",
       ),
       CyberAdvisory(
-        title: "Security Update: Safe use of Digital Banking",
-        description: "Protect yourself from UPI frauds. CERT-In recommends enabling 2FA and never sharing your UPI PIN over phone calls or messages.",
-        link: "https://www.cert-in.org.in",
+        title: "Security Best Practices",
+        description: "Enable Two-Factor Authentication and avoid clicking suspicious links.",
+        link: "https://thehackernews.com",
         date: "Yesterday",
         guid: "fall-2",
       ),

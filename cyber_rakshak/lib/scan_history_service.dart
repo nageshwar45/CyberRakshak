@@ -2,35 +2,31 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
 
-/// Persistent scan history service using SharedPreferences.
-/// Stores real scan results locally so HistoryPage and HomeScreen
-/// can display actual data.
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// Persistent scan history service using Firebase.
+/// Stores scan results locally in Firestore for the current user.
+/// Maintains global scan stats.
 class ScanHistoryService {
-  static const String _historyKey = 'scan_history';
-  static const String _statsKey = 'scan_stats';
-  static const int _maxHistoryItems = 100;
-
-  /// Save a completed scan result to persistent history.
+  /// Save a completed scan result to Firebase.
   static Future<void> saveScanResult(ScanResult result) async {
-    final prefs = await SharedPreferences.getInstance();
-
-    // Load existing history
-    final List<ScanResult> history = await getHistory();
-
-    // Add new result at the beginning
-    history.insert(0, result);
-
-    // Trim to max size
-    if (history.length > _maxHistoryItems) {
-      history.removeRange(_maxHistoryItems, history.length);
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        // Save user-specific history
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .collection('scan_history')
+            .add(result.toJson());
+            
+        // Update global statistics
+        await _updateGlobalStats(result);
+      }
+    } catch (e) {
+      print('Error saving scan result to Firebase: $e');
     }
-
-    // Serialize and save
-    final jsonList = history.map((r) => jsonEncode(r.toJson())).toList();
-    await prefs.setStringList(_historyKey, jsonList);
-
-    // Update aggregate stats
-    await _updateStats(prefs, result);
   }
 
   /// Save a phishing check result to history.
@@ -57,50 +53,94 @@ class ScanHistoryService {
     await saveScanResult(modifiedResult);
   }
 
-  /// Get all scan history items.
+  /// Get all scan history items for the current user.
   static Future<List<ScanResult>> getHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    final jsonList = prefs.getStringList(_historyKey) ?? [];
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        final querySnapshot = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .collection('scan_history')
+            .orderBy('scanned_at', descending: true)
+            .limit(100)
+            .get();
 
-    return jsonList.map((jsonStr) {
-      try {
-        return ScanResult.fromJson(jsonDecode(jsonStr));
-      } catch (_) {
-        return null;
+        return querySnapshot.docs.map((doc) {
+          try {
+            return ScanResult.fromJson(doc.data());
+          } catch (_) {
+            return null;
+          }
+        }).whereType<ScanResult>().toList();
       }
-    }).whereType<ScanResult>().toList();
+    } catch (e) {
+      print('Error getting history from Firebase: $e');
+    }
+    return [];
   }
 
-  /// Get aggregate scan statistics for the home screen.
+  /// Get aggregate scan statistics for the home screen (Global Stats).
   static Future<Map<String, int>> getStats() async {
-    final prefs = await SharedPreferences.getInstance();
-    final statsStr = prefs.getString(_statsKey);
-    if (statsStr == null) {
-      return {'total_scans': 0, 'threats_found': 0, 'safe_apps': 0};
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('app_data')
+          .doc('global_stats')
+          .get();
+
+      if (doc.exists) {
+        final data = doc.data()!;
+        return {
+          'total_scans': data['total_scans'] ?? 0,
+          'threats_found': data['threats_found'] ?? 0,
+          'safe_apps': data['safe_apps'] ?? 0,
+        };
+      }
+    } catch (e) {
+      print('Error getting global stats from Firebase: $e');
     }
-    return Map<String, int>.from(jsonDecode(statsStr));
+    return {'total_scans': 0, 'threats_found': 0, 'safe_apps': 0};
   }
 
-  /// Clear all scan history.
+  /// Clear all scan history for the current user.
   static Future<void> clearHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_historyKey);
-    await prefs.remove(_statsKey);
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        final batch = FirebaseFirestore.instance.batch();
+        final querySnapshot = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .collection('scan_history')
+            .get();
+
+        for (var doc in querySnapshot.docs) {
+          batch.delete(doc.reference);
+        }
+        await batch.commit();
+      }
+    } catch (e) {
+      print('Error clearing history from Firebase: $e');
+    }
   }
 
-  /// Update aggregate statistics after a new scan.
-  static Future<void> _updateStats(SharedPreferences prefs, ScanResult result) async {
-    final stats = await getStats();
-
-    stats['total_scans'] = (stats['total_scans'] ?? 0) + 1;
-
-    if (result.isThreat) {
-      stats['threats_found'] = (stats['threats_found'] ?? 0) + 1;
-    } else {
-      stats['safe_apps'] = (stats['safe_apps'] ?? 0) + 1;
+  /// Update aggregate statistics globally after a new scan.
+  static Future<void> _updateGlobalStats(ScanResult result) async {
+    try {
+      final docRef = FirebaseFirestore.instance.collection('app_data').doc('global_stats');
+      
+      final incrementScans = FieldValue.increment(1);
+      final incrementThreats = result.isThreat ? FieldValue.increment(1) : FieldValue.increment(0);
+      final incrementSafe = result.isThreat ? FieldValue.increment(0) : FieldValue.increment(1);
+      
+      await docRef.set({
+        'total_scans': incrementScans,
+        'threats_found': incrementThreats,
+        'safe_apps': incrementSafe,
+      }, SetOptions(merge: true));
+    } catch (e) {
+      print('Error updating global stats: $e');
     }
-
-    await prefs.setString(_statsKey, jsonEncode(stats));
   }
 
   /// Get a formatted time-ago string.

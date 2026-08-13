@@ -88,48 +88,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
                       return ListView.builder(
                         padding: const EdgeInsets.all(24),
-                        itemCount: advisories.length + 4 + (isLoading ? 1 : 0), 
+                        itemCount: advisories.length + (isLoading ? 1 : 0), 
                         itemBuilder: (context, index) {
-                          // First show hardcoded alerts (system alerts)
-                          if (index == 0) {
-                            return _buildNotificationTile(
-                              s.criticalAlert,
-                              s.unauthLogin,
-                              "2 ${s.minsAgo}",
-                              Icons.report_problem_rounded,
-                              const Color(0xFFF44336),
-                              isDark,
-                            );
-                          } else if (index == 1) {
-                            return _buildNotificationTile(
-                              s.scanCompleted,
-                              s.scanSuccess,
-                              "1 ${s.hoursAgo}",
-                              Icons.check_circle_rounded,
-                              const Color(0xFF4CAF50),
-                              isDark,
-                            );
-                          } else if (index == 2) {
-                            return _buildNotificationTile(
-                              s.securityUpdate,
-                              s.virusDefUpdated,
-                              "5 ${s.hoursAgo}",
-                              Icons.system_update_rounded,
-                              const Color(0xFF3FA9F5),
-                              isDark,
-                            );
-                          } else if (index == 3) {
-                            return _buildNotificationTile(
-                              s.reminder,
-                              s.reminderScan,
-                              s.yesterday,
-                              Icons.info_rounded,
-                              const Color(0xFFFF9933),
-                              isDark,
-                            );
-                          }
-
-                          if (isLoading && index == 4) {
+                          if (isLoading && index == 0) {
                             return const Center(
                               child: Padding(
                                 padding: EdgeInsets.all(16.0),
@@ -138,19 +99,19 @@ class _NotificationScreenState extends State<NotificationScreen> {
                             );
                           }
 
-                          // Then show Dynamic CERT-In Feed items
-                          final advisoryIndex = isLoading ? index - 5 : index - 4;
+                          // Show Dynamic CERT-In Feed items
+                          final advisoryIndex = isLoading ? index - 1 : index;
                           if (advisoryIndex >= 0 && advisoryIndex < advisories.length) {
                             final advisory = advisories[advisoryIndex];
                             return _buildAdvisoryTile(advisory, isDark);
                           }
                           
-                          if (!isLoading && advisories.isEmpty && index == 4) {
+                          if (!isLoading && advisories.isEmpty && index == 0) {
                             return Padding(
                               padding: const EdgeInsets.symmetric(vertical: 20),
                               child: Center(
                                 child: Text(
-                                  "No government advisories at this time.",
+                                  "No security news at this time.",
                                   style: TextStyle(color: Colors.grey[500], fontSize: 13),
                                 ),
                               ),
@@ -195,12 +156,12 @@ class _NotificationScreenState extends State<NotificationScreen> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Text(
-                    "GOVT ADVISORY",
+                    "SECURITY NEWS",
                     style: TextStyle(color: Colors.blueAccent, fontSize: 10, fontWeight: FontWeight.bold),
                   ),
                 ),
                 const Spacer(),
-                const Text("CERT-In", style: TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.bold)),
+                const Text("The Hacker News", style: TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 12),

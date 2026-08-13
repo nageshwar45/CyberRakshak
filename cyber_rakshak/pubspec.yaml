@@ -50,6 +50,7 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
+  receive_sharing_intent: 1.7.0
 
 dependency_overrides:
   intl: ^0.20.2
@@ -81,6 +82,7 @@ flutter:
   assets:
     - assets/app_icon.png
     - assets/app_icon-remove.png
+    - assets/chatbot_3d_logo.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
