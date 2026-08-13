@@ -8,7 +8,8 @@ class ApiConfig {
   // ──────────────────────────────────────────────
   // CHANGE THIS to your deployed URL for production
   // ──────────────────────────────────────────────
-  static const String baseUrl = 'http://10.135.109.52:5000';
+  static const String baseUrl =
+      'https://wriggle-grandkid-rearview.ngrok-free.dev';
 
   // Endpoints
   static String get scanEndpoint => '$baseUrl/api/scan';
