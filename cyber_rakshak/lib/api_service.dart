@@ -479,11 +479,12 @@ class ApiService {
     VoidCallback? onDone,
     OnErrorCallback? onError,
   }) async {
-    final request = http.Request('POST', Uri.parse(ApiConfig.labChatEndpoint))
-      ..headers['Content-Type'] = 'application/json'
-      ..body = jsonEncode({'session_id': sessionId, 'question': question});
+    try {
+      final request = http.Request('POST', Uri.parse(ApiConfig.labChatEndpoint))
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode({'session_id': sessionId, 'question': question});
 
-    final streamedResponse = await request.send().timeout(ApiConfig.connectTimeout * 3);
+      final streamedResponse = await request.send().timeout(ApiConfig.scanTimeout);
 
     if (streamedResponse.statusCode != 200) {
       final body = await streamedResponse.stream.bytesToString();
@@ -525,6 +526,9 @@ class ApiService {
             break;
         }
       }
+    }
+    } catch (e) {
+      onError?.call('Network error: $e');
     }
   }
 

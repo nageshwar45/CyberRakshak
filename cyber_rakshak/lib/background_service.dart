@@ -6,6 +6,12 @@ import 'cyber_feed_service.dart';
 @pragma('vm:entry-point')
 void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
+    final prefs = await SharedPreferences.getInstance();
+    final isEnabled = prefs.getBool('notifications_enabled') ?? true;
+    if (!isEnabled) {
+      return Future.value(true);
+    }
+
     // 1. Initialize notifications for the background process
     final flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
     const initializationSettingsAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');

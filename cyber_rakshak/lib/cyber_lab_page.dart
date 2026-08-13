@@ -995,11 +995,11 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
       delay: const Duration(milliseconds: 100),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: Colors.cyanAccent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10)), child: const Icon(Icons.dashboard_rounded, color: Colors.cyanAccent, size: 18)),
+          Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: Colors.cyanAccent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10)), child: Icon(Icons.dashboard_rounded, color: isDark ? Colors.cyanAccent : Colors.cyan.shade700, size: 18)),
           const SizedBox(width: 10),
-          const Text('App Blueprint', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.white)),
+          Text('App Blueprint', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: isDark ? Colors.white : Colors.black87)),
           const Spacer(),
-          Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: Colors.greenAccent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)), child: const Text('EXTRACTED', style: TextStyle(color: Colors.greenAccent, fontSize: 9, fontWeight: FontWeight.bold))),
+          Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: Colors.greenAccent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)), child: Text('EXTRACTED', style: TextStyle(color: isDark ? Colors.greenAccent : Colors.green.shade700, fontSize: 9, fontWeight: FontWeight.bold))),
         ]),
         const SizedBox(height: 14),
         Wrap(spacing: 10, runSpacing: 10, children: [
@@ -1021,7 +1021,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
               padding: const EdgeInsets.symmetric(vertical: 3),
               child: Row(children: [
                 const Icon(Icons.circle, color: Colors.redAccent, size: 5), const SizedBox(width: 8),
-                Expanded(child: Text(u, style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Colors.white70), overflow: TextOverflow.ellipsis)),
+                Expanded(child: Text(u, style: TextStyle(fontFamily: 'monospace', fontSize: 11, color: isDark ? Colors.white70 : Colors.black87), overflow: TextOverflow.ellipsis)),
               ]),
             )).toList())),
           const SizedBox(height: 12),
@@ -1211,7 +1211,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
                   border: msg.isUser ? null : Border.all(color: const Color(0xFF3FA9F5).withValues(alpha: 0.14)),
                   boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 8, offset: const Offset(0, 3))],
                 ),
-                child: SelectableText(msg.text, style: TextStyle(color: msg.isUser ? Colors.white : Colors.white70, fontSize: 13, height: 1.55)),
+                child: SelectableText(msg.text, style: TextStyle(color: msg.isUser ? Colors.white : (isDark ? Colors.white70 : Colors.black87), fontSize: 13, height: 1.55)),
               ),
             ),
             if (msg.isUser) ...[
@@ -1253,7 +1253,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
                   builder: (context, child) => Row(mainAxisSize: MainAxisSize.min, children: [_dot(0), const SizedBox(width: 5), _dot(0.33), const SizedBox(width: 5), _dot(0.66)]),
                 )
               : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Flexible(child: Text(_streamingBotMessage, style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.55))),
+                  Flexible(child: Text(_streamingBotMessage, style: TextStyle(color: isDark ? Colors.white70 : Colors.black87, fontSize: 13, height: 1.55))),
                   AnimatedBuilder(animation: _dotController, builder: (context, child) => Text('|', style: TextStyle(color: const Color(0xFF3FA9F5).withValues(alpha: _dotController.value), fontSize: 18, fontWeight: FontWeight.bold))),
                 ]),
           ),
@@ -1287,7 +1287,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
         Expanded(
           child: TextField(
             controller: _chatController,
-            style: const TextStyle(color: Colors.white, fontSize: 13),
+            style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontSize: 13),
             maxLines: 4, minLines: 1,
             textInputAction: TextInputAction.send,
             onSubmitted: _sendChatMessage,
@@ -1345,14 +1345,21 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
   }
 
   Widget _infoChip(IconData icon, String label, Color color, {bool compact = false}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textColor = isDark ? color : (
+      color == Colors.cyanAccent ? Colors.cyan.shade700 :
+      color == const Color(0xFF00E5FF) ? Colors.cyan.shade800 :
+      color == Colors.orangeAccent ? Colors.orange.shade800 :
+      color
+    );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
       decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12), border: Border.all(color: color.withValues(alpha: 0.28))),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, color: color, size: 13), const SizedBox(width: 5),
+        Icon(icon, color: textColor, size: 13), const SizedBox(width: 5),
         compact
-          ? ConstrainedBox(constraints: const BoxConstraints(maxWidth: 120), child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis))
-          : Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold)),
+          ? ConstrainedBox(constraints: const BoxConstraints(maxWidth: 120), child: Text(label, style: TextStyle(color: textColor, fontSize: 11, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis))
+          : Text(label, style: TextStyle(color: textColor, fontSize: 11, fontWeight: FontWeight.bold)),
       ]),
     );
   }
@@ -1370,7 +1377,8 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
   }
 
   Widget _permChip(String perm, bool isDangerous) {
-    final color = isDangerous ? Colors.redAccent : Colors.white54;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final color = isDangerous ? Colors.redAccent : (isDark ? Colors.white54 : Colors.black54);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(color: color.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(7), border: Border.all(color: color.withValues(alpha: 0.22))),
@@ -1379,17 +1387,24 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
   }
 
   Widget _featureRow(String feature, String value) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(children: [
-        Expanded(child: Text(feature, style: const TextStyle(color: Colors.white60, fontSize: 12))),
+        Expanded(child: Text(feature, style: TextStyle(color: isDark ? Colors.white60 : Colors.black87, fontSize: 12))),
         const SizedBox(width: 8),
-        Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: Colors.amber.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)), child: Text(value, style: const TextStyle(color: Colors.amber, fontSize: 11, fontWeight: FontWeight.bold))),
+        Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: Colors.amber.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)), child: Text(value, style: TextStyle(color: isDark ? Colors.amber : Colors.amber.shade800, fontSize: 11, fontWeight: FontWeight.bold))),
       ]),
     );
   }
 
   Widget _sectionCard(bool isDark, {required IconData icon, required String title, required Color iconColor, required Widget child}) {
+    final textColor = isDark ? iconColor : (
+      iconColor == Colors.orangeAccent ? Colors.orange.shade800 :
+      iconColor == Colors.redAccent ? Colors.red.shade700 :
+      iconColor == Colors.amber ? Colors.amber.shade800 :
+      iconColor
+    );
     return Container(
       width: double.infinity, padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -1398,7 +1413,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
         border: Border.all(color: iconColor.withValues(alpha: 0.17)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [Icon(icon, color: iconColor, size: 15), const SizedBox(width: 7), Text(title, style: TextStyle(color: iconColor, fontWeight: FontWeight.bold, fontSize: 13))]),
+        Row(children: [Icon(icon, color: textColor, size: 15), const SizedBox(width: 7), Text(title, style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 13))]),
         const SizedBox(height: 12),
         child,
       ]),

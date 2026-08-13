@@ -16,6 +16,30 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   bool _notificationsEnabled = true;
 
+  @override
+  void initState() {
+    super.initState();
+    _loadNotificationSetting();
+  }
+
+  Future<void> _loadNotificationSetting() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() {
+        _notificationsEnabled = prefs.getBool('notifications_enabled') ?? true;
+      });
+    }
+  }
+
+  Future<void> _toggleNotificationSetting(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('notifications_enabled', value);
+    if (mounted) {
+      setState(() {
+        _notificationsEnabled = value;
+      });
+    }
+  }
   final Map<String, Locale> _languages = {
     'English (Default)': const Locale('en'),
     'मराठी (Marathi)': const Locale('mr'),
@@ -156,7 +180,7 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 _buildSettingsSection(s.general, [
                   _buildSettingTile(Icons.language_rounded, s.language, _getLanguageName(localeNotifier.value), onTap: () => _showLanguageDialog(s)),
-                  _buildSwitchTile(Icons.notifications_active_outlined, s.notifications, _notificationsEnabled, (val) => setState(() => _notificationsEnabled = val)),
+                  _buildSwitchTile(Icons.notifications_active_outlined, s.notifications, _notificationsEnabled, _toggleNotificationSetting),
                 ]),
                 const SizedBox(height: 30),
                 _buildSettingsSection(s.settingsSecurity, [

@@ -24,10 +24,14 @@ class CyberAdvisory {
 class CyberFeedService {
   static const Map<String, String> feedSources = {
     "The Hacker News": "https://feeds.feedburner.com/TheHackersNews",
+    "YCombinator Hacker News": "https://news.ycombinator.com/rss",
     "BleepingComputer": "https://www.bleepingcomputer.com/feed/",
     "Krebs on Security": "https://krebsonsecurity.com/feed/",
     "CERT-In Advisories (Govt)": "https://www.cert-in.org.in/rss/advisory.xml",
     "CERT-In Vulnerabilities (Govt)": "https://www.cert-in.org.in/rss/vulnerability.xml",
+    "CISA Alerts (US Govt)": "https://www.cisa.gov/cybersecurity-advisories/all.xml",
+    "NCSC Advisories (UK Govt)": "https://www.ncsc.gov.uk/api/1/services/v1/all-rss-feed.xml",
+    "ACSC Alerts (Aus Govt)": "https://www.cyber.gov.au/acsc/view-all-content/rss",
   };
 
   Future<List<CyberAdvisory>> fetchAdvisories() async {
@@ -88,6 +92,9 @@ class CyberFeedService {
     if (allAdvisories.isEmpty) {
       return _getFallbackAdvisories();
     }
+
+    final oneWeekAgo = DateTime.now().subtract(const Duration(days: 7));
+    allAdvisories = allAdvisories.where((advisory) => advisory.timestamp.isAfter(oneWeekAgo)).toList();
 
     allAdvisories.sort((a, b) => b.timestamp.compareTo(a.timestamp));
     return allAdvisories;
