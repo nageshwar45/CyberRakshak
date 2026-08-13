@@ -20,6 +20,9 @@ from dynamic_engine import run_dynamic_analysis
 # Import LLM engine (Brain 3: Universal Framework Extractor / Ollama gemma4:12b)
 from llm_engine import run_llm_analysis, prepare_llm_context, stream_ollama_tokens, stream_ollama_chat
 
+# Import Phishing Engine (7-Layer Phishing Fortress)
+from phishing_engine import run_phishing_analysis, run_phishing_analysis_streaming
+
 app = Flask(__name__)
 # Allow all origins (CORS) for Flutter mobile app connectivity
 CORS(app, resources={r"/api/*": {"origins": "*"}})
@@ -105,7 +108,7 @@ def health_check():
 
 
 # ---------------------------------------------------------
-# PHISHING URL CHECK ENDPOINT (for Flutter phishing page)
+# PHISHING URL CHECK ENDPOINT (7-Layer Phishing Fortress)
 # ---------------------------------------------------------
 @app.route("/api/phishing-check", methods=["POST"])
 def phishing_check():
@@ -117,133 +120,45 @@ def phishing_check():
     if not url:
         return jsonify({"status": "error", "message": "URL cannot be empty"}), 400
 
-    result = _analyze_url(url)
+    # Run the 7-Layer Phishing Fortress (without LLM for speed)
+    include_llm = data.get("include_llm", False)
+    result = run_phishing_analysis(url, include_llm=include_llm)
     return jsonify(result), 200
 
 
-def _analyze_url(url):
-    """Perform server-side URL phishing analysis."""
-    flags = []
-    score = 0
+# ---------------------------------------------------------
+# PHISHING URL SSE STREAMING ENDPOINT (Layer-by-Layer)
+# ---------------------------------------------------------
+@app.route("/api/phishing-stream", methods=["POST"])
+def phishing_stream():
+    data = request.get_json()
+    if not data or "url" not in data:
+        return jsonify({"status": "error", "message": "Missing 'url' field"}), 400
 
-    # Normalize URL
-    if not url.startswith(('http://', 'https://')):
-        url = 'http://' + url
+    url = data["url"].strip()
+    if not url:
+        return jsonify({"status": "error", "message": "URL cannot be empty"}), 400
 
-    try:
-        parsed = urlparse(url)
-        hostname = parsed.hostname or ''
-        scheme = parsed.scheme or 'http'
-    except Exception:
-        return {
-            "safe": False,
-            "ssl_status": "Invalid URL",
-            "domain_age": "Unknown",
-            "blacklist_status": "Not checked",
-            "phishing_score": 90,
-            "verdict": "Invalid URL format",
-            "flags": ["Could not parse URL"]
-        }
+    include_llm = data.get("include_llm", True)
 
-    # 1. SSL Certificate Check
-    ssl_status = "Missing (HTTP)"
-    if scheme == 'https':
+    def generate():
+        """Generator that yields SSE events as each layer completes."""
         try:
-            ctx = ssl.create_default_context()
-            with ctx.wrap_socket(socket.socket(), server_hostname=hostname) as sock:
-                sock.settimeout(5)
-                sock.connect((hostname, 443))
-                cert = sock.getpeercert()
-                if cert:
-                    ssl_status = "Valid & Secure"
-                else:
-                    ssl_status = "Certificate present but unverified"
-                    score += 10
-                    flags.append("SSL certificate could not be fully verified")
-        except ssl.SSLCertVerificationError:
-            ssl_status = "Invalid Certificate"
-            score += 25
-            flags.append("SSL certificate verification failed")
-        except Exception:
-            ssl_status = "Connection Failed"
-            score += 15
-            flags.append("Could not establish SSL connection")
-    else:
-        score += 15
-        flags.append("No SSL encryption (HTTP only)")
+            for event_type, event_data in run_phishing_analysis_streaming(url, include_llm=include_llm):
+                yield _sse_event(event_type, event_data)
+        except Exception as e:
+            print(f"[Backend Error] Phishing stream failed: {e}")
+            yield _sse_event("error", {"message": f"Analysis failed: {str(e)}"})
 
-    # 2. Suspicious Keywords
-    suspicious_keywords = [
-        'login', 'signin', 'verify', 'update', 'secure', 'account',
-        'bank', 'password', 'credential', 'confirm', 'suspend',
-        'paypal', 'netflix', 'amazon', 'apple', 'microsoft',
-    ]
-    lower_url = url.lower()
-    for keyword in suspicious_keywords:
-        if keyword in lower_url:
-            score += 10
-            flags.append(f'Contains suspicious keyword: "{keyword}"')
-
-    # 3. IP Address Check
-    if re.match(r'https?://\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}', url):
-        score += 30
-        flags.append("Uses raw IP address instead of domain name")
-
-    # 4. Excessive Subdomains
-    if hostname:
-        parts = hostname.split('.')
-        if len(parts) > 4:
-            score += 20
-            flags.append(f"Excessive subdomains detected ({len(parts)} levels)")
-
-    # 5. Non-standard Port
-    if parsed.port and parsed.port not in (80, 443):
-        score += 10
-        flags.append(f"Uses non-standard port: {parsed.port}")
-
-    # 6. URL Shorteners
-    shorteners = ['bit.ly', 'tinyurl.com', 'goo.gl', 't.co', 'ow.ly', 'is.gd', 'buff.ly']
-    for s in shorteners:
-        if s in lower_url:
-            score += 15
-            flags.append(f"Uses URL shortener: {s}")
-
-    # 7. Very Long URL
-    if len(url) > 200:
-        score += 10
-        flags.append(f"Unusually long URL ({len(url)} characters)")
-
-    # 8. Homograph / Typosquatting detection
-    known_brands = ['google', 'facebook', 'amazon', 'apple', 'microsoft', 'paypal', 'netflix', 'instagram']
-    for brand in known_brands:
-        # Check for misspellings like g00gle, facebo0k, etc.
-        if hostname and brand not in hostname and any(
-            hostname.replace(c, brand[i:i+1]) == brand
-            for i, c in enumerate(hostname) if c.isdigit()
-        ):
-            score += 25
-            flags.append(f"Possible typosquatting of '{brand}'")
-
-    # Clamp score
-    score = min(score, 100)
-
-    # Determine verdict
-    if score >= 70:
-        verdict = "HIGH RISK — Likely phishing attempt"
-    elif score >= 40:
-        verdict = "SUSPICIOUS — Exercise caution"
-    else:
-        verdict = "LOW RISK — Appears legitimate"
-
-    return {
-        "safe": score < 40,
-        "ssl_status": ssl_status,
-        "domain_age": "Checked via server",
-        "blacklist_status": "Not Found" if score < 50 else "Suspicious patterns detected",
-        "phishing_score": score,
-        "verdict": verdict,
-        "flags": flags
-    }
+    return Response(
+        generate(),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
 
 
 def _sse_event(event_type, data):

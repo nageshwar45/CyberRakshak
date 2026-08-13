@@ -18,12 +18,14 @@ class ApiConfig {
   static String get labAnalyzeEndpoint => '$baseUrl/api/lab-analyze';
   static String get labChatEndpoint => '$baseUrl/api/lab-chat';
   static String get phishingEndpoint => '$baseUrl/api/phishing-check';
+  static String get phishingStreamEndpoint => '$baseUrl/api/phishing-stream';
   static String get healthEndpoint => '$baseUrl/api/health';
 
   // Timeouts
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration scanTimeout = Duration(minutes: 30);
-  static const Duration phishingTimeout = Duration(seconds: 30);
+  static const Duration phishingTimeout = Duration(seconds: 60);
+  static const Duration phishingStreamTimeout = Duration(minutes: 5);
 
   // Max APK size (must match backend MAX_CONTENT_LENGTH)
   static const int maxApkSizeBytes = 300 * 1024 * 1024; // 300 MB

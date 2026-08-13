@@ -71,7 +71,7 @@ class ScanResult {
   );
 }
 
-/// Result of a phishing URL analysis.
+/// Result of a phishing URL analysis (7-Layer Phishing Fortress).
 class PhishingResult {
   final bool isSafe;
   final String sslStatus;
@@ -80,6 +80,10 @@ class PhishingResult {
   final int phishingScore;
   final String verdict;
   final List<String> flags;
+  final Map<String, dynamic> layerScores;
+  final Map<String, dynamic> layerResults;
+  final Map<String, dynamic> timings;
+  final String? llmVerdict;
 
   PhishingResult({
     required this.isSafe,
@@ -89,6 +93,10 @@ class PhishingResult {
     this.phishingScore = 0,
     this.verdict = '',
     this.flags = const [],
+    this.layerScores = const {},
+    this.layerResults = const {},
+    this.timings = const {},
+    this.llmVerdict,
   });
 
   factory PhishingResult.fromJson(Map<String, dynamic> json) => PhishingResult(
@@ -99,6 +107,10 @@ class PhishingResult {
     phishingScore: json['phishing_score'] ?? 0,
     verdict: json['verdict'] ?? '',
     flags: List<String>.from(json['flags'] ?? []),
+    layerScores: Map<String, dynamic>.from(json['layer_scores'] ?? {}),
+    layerResults: Map<String, dynamic>.from(json['layer_results'] ?? {}),
+    timings: Map<String, dynamic>.from(json['timings'] ?? {}),
+    llmVerdict: json['llm_verdict'],
   );
 }
 
@@ -487,13 +499,14 @@ class ApiService {
     }
   }
 
-  /// Analyze a URL for phishing threats.
-  static Future<PhishingResult> checkPhishing(String url) async {
+  /// Analyze a URL for phishing threats (7-Layer Phishing Fortress).
+  /// Uses the non-streaming endpoint for a quick result.
+  static Future<PhishingResult> checkPhishing(String url, {bool includeLlm = false}) async {
     try {
       final response = await http.post(
         Uri.parse(ApiConfig.phishingEndpoint),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'url': url}),
+        body: jsonEncode({'url': url, 'include_llm': includeLlm}),
       ).timeout(ApiConfig.phishingTimeout);
 
       if (response.statusCode != 200) {
@@ -505,11 +518,103 @@ class ApiService {
       return PhishingResult.fromJson(json);
     } catch (e) {
       // If backend is unreachable, fall back to local heuristic analysis
+      if (e is Exception && e.toString().contains('Phishing check failed')) {
+        rethrow;
+      }
       return _localPhishingCheck(url);
     }
   }
 
+  /// Stream phishing analysis results layer-by-layer via SSE.
+  /// Callbacks fire as each layer completes, giving real-time progress.
+  static Future<void> streamPhishingAnalysis(
+    String url, {
+    bool includeLlm = true,
+    void Function(String phase, String message)? onPhase,
+    void Function(Map<String, dynamic> layerData)? onLayerResult,
+    void Function(Map<String, dynamic> scoreData)? onScore,
+    void Function(String token)? onLlmToken,
+    void Function()? onLlmDone,
+    void Function(Map<String, dynamic> doneData)? onDone,
+    void Function(String message)? onError,
+  }) async {
+    final request = http.Request(
+      'POST',
+      Uri.parse(ApiConfig.phishingStreamEndpoint),
+    );
+    request.headers['Content-Type'] = 'application/json';
+    request.body = jsonEncode({'url': url, 'include_llm': includeLlm});
+
+    try {
+      final client = http.Client();
+      final response = await client.send(request).timeout(ApiConfig.phishingStreamTimeout);
+
+      if (response.statusCode != 200) {
+        onError?.call('Server returned status ${response.statusCode}');
+        client.close();
+        return;
+      }
+
+      String buffer = '';
+      await for (final chunk in response.stream.transform(utf8.decoder)) {
+        buffer += chunk;
+        while (buffer.contains('\n\n')) {
+          final idx = buffer.indexOf('\n\n');
+          final rawEvent = buffer.substring(0, idx);
+          buffer = buffer.substring(idx + 2);
+
+          String? eventType;
+          String? eventData;
+          for (final line in rawEvent.split('\n')) {
+            if (line.startsWith('event: ')) {
+              eventType = line.substring(7).trim();
+            } else if (line.startsWith('data: ')) {
+              eventData = line.substring(6);
+            }
+          }
+
+          if (eventType == null || eventData == null) continue;
+
+          Map<String, dynamic> data;
+          try {
+            data = jsonDecode(eventData);
+          } catch (_) {
+            continue;
+          }
+
+          switch (eventType) {
+            case 'phase':
+              onPhase?.call(data['phase'] ?? '', data['message'] ?? '');
+              break;
+            case 'layer_result':
+              onLayerResult?.call(data);
+              break;
+            case 'score':
+              onScore?.call(data);
+              break;
+            case 'llm_token':
+              onLlmToken?.call(data['token'] ?? '');
+              break;
+            case 'llm_done':
+              onLlmDone?.call();
+              break;
+            case 'done':
+              onDone?.call(data);
+              break;
+            case 'error':
+              onError?.call(data['message'] ?? 'Analysis failed');
+              break;
+          }
+        }
+      }
+      client.close();
+    } catch (e) {
+      onError?.call('Stream connection failed: ${e.toString().replaceFirst("Exception: ", "")}');
+    }
+  }
+
   /// Local fallback phishing check when backend is unavailable.
+  /// Uses basic heuristics — Layer 1 equivalent only.
   static PhishingResult _localPhishingCheck(String url) {
     final lowerUrl = url.toLowerCase();
     final List<String> flags = [];
