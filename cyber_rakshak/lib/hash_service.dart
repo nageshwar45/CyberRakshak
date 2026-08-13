@@ -114,8 +114,11 @@ class HashService {
   /// Reads the file in chunks for memory efficiency on large APKs.
   static Future<String> computeHash(String filePath) async {
     final file = File(filePath);
-    final output = AccumulatorSink<Digest>();
-    final input = sha256.startChunkedConversion(output);
+    Digest? result;
+    final sink = ChunkedConversionSink<Digest>.withCallback((digests) {
+      result = digests.single;
+    });
+    final input = sha256.startChunkedConversion(sink);
 
     final stream = file.openRead();
     await for (final chunk in stream) {
@@ -123,7 +126,7 @@ class HashService {
     }
     input.close();
 
-    return output.events.single.toString();
+    return result.toString();
   }
 
   // ─────────────────────────────────────────────────
