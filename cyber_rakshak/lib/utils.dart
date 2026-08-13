@@ -50,8 +50,8 @@ class AppUtils {
   }
 
   // Shared dynamic background for all screens
-  static Widget buildBackground(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  static Widget buildBackground(BuildContext context, {bool forceDark = false}) {
+    final isDark = forceDark || Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(

@@ -6,75 +6,105 @@ class CyberAdvisory {
   final String description;
   final String link;
   final String date;
+  final DateTime timestamp;
   final String guid;
+  final String source;
 
   CyberAdvisory({
     required this.title,
     required this.description,
     required this.link,
     required this.date,
+    required this.timestamp,
     required this.guid,
+    required this.source,
   });
 }
 
 class CyberFeedService {
-  // Official The Hacker News RSS Feed
-  static const String advisoryUrl = "https://feeds.feedburner.com/TheHackersNews";
-  static const String vulnerabilityUrl = "https://feeds.feedburner.com/TheHackersNews"; // Same feed as fallback
+  static const Map<String, String> feedSources = {
+    "The Hacker News": "https://feeds.feedburner.com/TheHackersNews",
+    "BleepingComputer": "https://www.bleepingcomputer.com/feed/",
+    "Krebs on Security": "https://krebsonsecurity.com/feed/",
+    "CERT-In Advisories (Govt)": "https://www.cert-in.org.in/rss/advisory.xml",
+    "CERT-In Vulnerabilities (Govt)": "https://www.cert-in.org.in/rss/vulnerability.xml",
+  };
 
   Future<List<CyberAdvisory>> fetchAdvisories() async {
-    try {
-      // Use standard browser User-Agent to avoid being blocked by govt firewalls
-      final headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
-        'Accept': 'application/xml, text/xml, */*',
-      };
+    final headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+      'Accept': 'application/xml, text/xml, */*',
+    };
 
-      final response = await http.get(Uri.parse(advisoryUrl), headers: headers)
-          .timeout(const Duration(seconds: 10));
+    List<CyberAdvisory> allAdvisories = [];
 
-      if (response.statusCode == 200) {
-        final feed = RssFeed.parse(response.body);
-        final list = feed.items?.map((item) {
-          return CyberAdvisory(
-            title: item.title ?? "Cybersecurity News",
-            description: _stripHtml(item.description ?? "Latest cybersecurity update from The Hacker News."),
-            link: item.link ?? "https://thehackernews.com",
-            date: item.pubDate?.toString() ?? DateTime.now().toString(),
-            guid: item.guid ?? item.link ?? item.title ?? "",
-          );
-        }).toList() ?? [];
-        
-        if (list.isEmpty) return _getFallbackAdvisories();
-        return list;
-      } else {
-        // Try fallback to vulnerabilities if advisories fail
-        return await _fetchVulnerabilities(headers);
+    await Future.wait(feedSources.entries.map((entry) async {
+      final sourceName = entry.key;
+      final url = entry.value;
+      try {
+        final response = await http.get(Uri.parse(url), headers: headers).timeout(const Duration(seconds: 12));
+        if (response.statusCode == 200) {
+          try {
+            final feed = RssFeed.parse(response.body);
+            final items = feed.items?.map((item) {
+              DateTime ts = _parseDate(item.pubDate);
+              return CyberAdvisory(
+                title: item.title ?? "Cybersecurity News",
+                description: _stripHtml(item.description ?? "Latest update from $sourceName."),
+                link: item.link ?? url,
+                date: item.pubDate?.toString() ?? "Recently",
+                timestamp: ts,
+                guid: item.guid ?? item.link ?? item.title ?? "",
+                source: sourceName,
+              );
+            }).toList() ?? [];
+            allAdvisories.addAll(items);
+          } catch (e) {
+            try {
+              final atomFeed = AtomFeed.parse(response.body);
+              final items = atomFeed.items?.map((item) {
+                DateTime ts = _parseDate(item.updated ?? item.published);
+                return CyberAdvisory(
+                  title: item.title ?? "Cybersecurity News",
+                  description: _stripHtml(item.summary ?? item.content ?? "Latest update from $sourceName."),
+                  link: (item.links != null && item.links!.isNotEmpty) ? (item.links!.first.href ?? url) : url,
+                  date: (item.updated ?? item.published)?.toString() ?? "Recently",
+                  timestamp: ts,
+                  guid: item.id ?? item.title ?? "",
+                  source: sourceName,
+                );
+              }).toList() ?? [];
+              allAdvisories.addAll(items);
+            } catch (e2) {
+              print("Failed to parse $sourceName as RSS or Atom: $e2");
+            }
+          }
+        }
+      } catch (e) {
+        print("Error fetching $sourceName: $e");
       }
-    } catch (e) {
-      print("Error fetching Hacker News feed: $e");
+    }));
+
+    if (allAdvisories.isEmpty) {
       return _getFallbackAdvisories();
     }
+
+    allAdvisories.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return allAdvisories;
   }
 
-  Future<List<CyberAdvisory>> _fetchVulnerabilities(Map<String, String> headers) async {
-    try {
-      final response = await http.get(Uri.parse(vulnerabilityUrl), headers: headers)
-          .timeout(const Duration(seconds: 8));
-      if (response.statusCode == 200) {
-        final feed = RssFeed.parse(response.body);
-        return feed.items?.map((item) {
-          return CyberAdvisory(
-            title: item.title ?? "Cybersecurity News",
-            description: _stripHtml(item.description ?? "Latest cybersecurity update from The Hacker News."),
-            link: item.link ?? "https://thehackernews.com",
-            date: item.pubDate?.toString() ?? DateTime.now().toString(),
-            guid: item.guid ?? item.link ?? item.title ?? "",
-          );
-        }).toList() ?? _getFallbackAdvisories();
+  DateTime _parseDate(dynamic dateObj) {
+    if (dateObj == null) return DateTime.now();
+    if (dateObj is DateTime) return dateObj;
+    if (dateObj is String) {
+      try {
+        return DateTime.parse(dateObj);
+      } catch (_) {
+        // Simple fallback
+        return DateTime.now();
       }
-    } catch (_) {}
-    return _getFallbackAdvisories();
+    }
+    return DateTime.now();
   }
 
   String _stripHtml(String htmlString) {
@@ -86,24 +116,21 @@ class CyberFeedService {
     return [
       CyberAdvisory(
         title: "Latest Cybersecurity Update",
-        description: "Check the latest threats, vulnerabilities, and data breaches on The Hacker News.",
+        description: "Check the latest threats, vulnerabilities, and data breaches online.",
         link: "https://thehackernews.com",
         date: "Today",
+        timestamp: DateTime.now(),
         guid: "fall-1",
+        source: "The Hacker News",
       ),
       CyberAdvisory(
         title: "Security Best Practices",
         description: "Enable Two-Factor Authentication and avoid clicking suspicious links.",
-        link: "https://thehackernews.com",
+        link: "https://www.bleepingcomputer.com/",
         date: "Yesterday",
+        timestamp: DateTime.now().subtract(const Duration(days: 1)),
         guid: "fall-2",
-      ),
-      CyberAdvisory(
-        title: "Vulnerability in popular Browser apps",
-        description: "CERT-In has observed multiple vulnerabilities in browsers which could allow remote attackers to execute arbitrary code. Users are advised to update their browsers immediately.",
-        link: "https://www.cert-in.org.in",
-        date: "07 Aug 2026",
-        guid: "fall-3",
+        source: "BleepingComputer",
       ),
     ];
   }

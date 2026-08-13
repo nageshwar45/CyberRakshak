@@ -13,7 +13,6 @@ class NotificationScreen extends StatefulWidget {
 }
 
 class _NotificationScreenState extends State<NotificationScreen> {
-  bool _cleared = false;
   final CyberFeedService _feedService = CyberFeedService();
   late Future<List<CyberAdvisory>> _feedFuture;
 
@@ -56,14 +55,6 @@ class _NotificationScreenState extends State<NotificationScreen> {
           statusBarColor: Colors.transparent,
           statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
         ),
-        actions: [
-          if (!_cleared)
-            IconButton(
-              onPressed: () => setState(() => _cleared = true),
-              icon: Icon(Icons.delete_sweep_outlined, color: Colors.redAccent.withValues(alpha: 0.8)),
-            ),
-          const SizedBox(width: 10),
-        ],
       ),
       body: Stack(
         children: [
@@ -72,9 +63,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
           ),
           
           SafeArea(
-            child: _cleared 
-              ? _buildEmptyState(isDark, s)
-              : RefreshIndicator(
+            child: RefreshIndicator(
                   onRefresh: () async {
                     setState(() {
                       _feedFuture = _feedService.fetchAdvisories();
@@ -161,7 +150,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                   ),
                 ),
                 const Spacer(),
-                const Text("The Hacker News", style: TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.bold)),
+                Text(advisory.source, style: const TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 12),
@@ -210,77 +199,4 @@ class _NotificationScreenState extends State<NotificationScreen> {
     }
   }
 
-  Widget _buildEmptyState(bool isDark, S s) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.notifications_off_rounded, size: 80, color: Colors.grey.withValues(alpha: 0.3)),
-          const SizedBox(height: 20),
-          Text(s.noNotifications, style: const TextStyle(color: Colors.grey, fontSize: 16)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNotificationTile(String title, String body, String time, IconData icon, Color color, bool isDark) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151C) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, 4)),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 24),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : const Color(0xFF081B3A),
-                      ),
-                    ),
-                    Text(
-                      time,
-                      style: const TextStyle(fontSize: 10, color: Colors.grey),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  body,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: isDark ? Colors.white70 : const Color(0xFF757575),
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

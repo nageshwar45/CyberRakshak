@@ -45,32 +45,53 @@ class _ChatbotPageState extends State<ChatbotPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: Row(
           children: [
-            CircleAvatar(
-              backgroundColor: Colors.transparent,
-              child: Image.asset('assets/chatbot_3d_logo.png'),
+            Container(
+              width: 36,
+              height: 36,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                image: DecorationImage(
+                  image: AssetImage('assets/chatbot_3d_logo.png'),
+                  fit: BoxFit.cover,
+                ),
+              ),
             ),
             const SizedBox(width: 10),
             const Text('Cyber AI Assistant', style: TextStyle(fontWeight: FontWeight.bold)),
           ],
         ),
-        backgroundColor: isDark ? const Color(0xFF12151C) : Colors.white,
+        backgroundColor: Colors.transparent,
         elevation: 0,
-        iconTheme: IconThemeData(color: isDark ? Colors.white : Colors.black),
-        titleTextStyle: TextStyle(
-          color: isDark ? Colors.white : Colors.black,
+        iconTheme: const IconThemeData(color: Colors.white),
+        titleTextStyle: const TextStyle(
+          color: Colors.white,
           fontSize: 20,
         ),
       ),
-      backgroundColor: isDark ? const Color(0xFF020408) : const Color(0xFFF5F7FA),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.all(16.0),
-              itemCount: _messages.length,
+      backgroundColor: Colors.transparent, // Let the body background show through
+      body: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF020408), // Always dark/black background
+          image: DecorationImage(
+            image: const AssetImage('assets/chat_bg.png'),
+            fit: BoxFit.cover,
+            // Always apply a dark filter so the wallpaper looks like a dark theme
+            colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: 0.6), BlendMode.darken),
+          ),
+        ),
+        child: SafeArea(
+          bottom: false, // Let the composer handle the bottom safe area
+          child: Column(
+            children: [
+              const SizedBox(height: kToolbarHeight), // Push content below the AppBar
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                  itemCount: _messages.length,
               itemBuilder: (context, index) {
                 final message = _messages[index];
                 return _buildMessageBubble(
@@ -95,6 +116,8 @@ class _ChatbotPageState extends State<ChatbotPage> {
           _buildMessageComposer(isDark),
         ],
       ),
+      ),
+      ),
     );
   }
 
@@ -110,10 +133,16 @@ class _ChatbotPageState extends State<ChatbotPage> {
           if (!isUser)
             Container(
               margin: const EdgeInsets.only(right: 8.0),
-              child: CircleAvatar(
-                radius: 16,
-                backgroundColor: Colors.transparent,
-                child: Image.asset('assets/chatbot_3d_logo.png'),
+              child: Container(
+                width: 32,
+                height: 32,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  image: DecorationImage(
+                    image: AssetImage('assets/chatbot_3d_logo.png'),
+                    fit: BoxFit.cover,
+                  ),
+                ),
               ),
             ),
           Flexible(
@@ -164,7 +193,7 @@ class _ChatbotPageState extends State<ChatbotPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 8.0),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151C) : Colors.white,
+        color: Colors.black.withValues(alpha: 0.4),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.05),
@@ -180,14 +209,16 @@ class _ChatbotPageState extends State<ChatbotPage> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E222D) : Colors.grey[100],
+                  color: Colors.white.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(30),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
                 ),
                 child: TextField(
                   controller: _textController,
+                  style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
                     hintText: 'Type a message...',
-                    hintStyle: TextStyle(color: Colors.grey[500]),
+                    hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.5)),
                     border: InputBorder.none,
                   ),
                   onSubmitted: _handleSubmitted,
