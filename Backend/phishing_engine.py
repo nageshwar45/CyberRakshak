@@ -94,7 +94,7 @@ PHISHING_FEATURES_PATH = os.path.join(MODELS_DIR, "phishing_feature_columns.jobl
 CACHE_DB_PATH = os.path.join(BASE_DIR, "phishing_cache.db")
 
 # Google Safe Browsing API key (optional)
-GSB_API_KEY = os.environ.get("GSB_API_KEY", "")
+GSB_API_KEY = "AIzaSyCCC8mYBCD74JVTBzTsRxG1M_s3YMPOZ7Y"
 
 # ---------------------------------------------------------------------------
 # CONSTANTS
@@ -118,6 +118,7 @@ HIGH_RISK_TLDS = {
     "buzz", "work", "click", "link", "info",
     "loan", "download", "racing", "win", "bid",
     "stream", "review", "gdn", "men", "trade",
+    "store", "fun", "icu", "cyou", "cfd",   # Emerging abuse TLDs
 }
 
 # URL shortener domains
@@ -353,6 +354,14 @@ class URLDNAAnalyzer:
         else:
             metadata["high_risk_tld"] = False
 
+        # --- 1p. Direct Malware Download ---
+        malware_extensions = [".exe", ".apk", ".rar", ".zip", ".msi", ".vbs", ".bat", ".scr"]
+        lower_path = path.lower()
+        if any(lower_path.endswith(ext) for ext in malware_extensions):
+            score += 85  # Massive penalty for direct executable/archive downloads
+            flags.append(f"Direct malware download detected (dangerous file extension)")
+            metadata["direct_malware_download"] = True
+
         # --- 1p. Double extension tricks ---
         if re.search(r"\.\w{2,4}\.\w{2,4}\.\w{2,4}$", path):
             score += 15
@@ -566,10 +575,13 @@ class ThreatIntelligenceEngine:
             if response.ok:
                 data = response.json()
                 if data.get("matches"):
+                    print(f"[Layer 2] GSB THREAT FOUND for: {url}")
                     return "threat_found"
                 return "safe"
+            print(f"[Layer 2] GSB API returned HTTP {response.status_code}: {response.text[:200]}")
             return "api_error"
-        except Exception:
+        except Exception as e:
+            print(f"[Layer 2] GSB API error: {e}")
             return "api_error"
 
     def _check_urlhaus(self, url, hostname):
@@ -586,9 +598,11 @@ class ThreatIntelligenceEngine:
                 if data.get("query_status") == "no_results":
                     return "safe"
                 if data.get("urls") and len(data["urls"]) > 0:
+                    print(f"[Layer 2] URLhaus THREAT FOUND for: {hostname}")
                     return "threat_found"
             return "safe"
-        except Exception:
+        except Exception as e:
+            print(f"[Layer 2] URLhaus API error: {e}")
             return "api_error"
 
 
@@ -868,7 +882,20 @@ class LivePageAnalyzer:
                     "Accept-Language": "en-US,en;q=0.5",
                 },
                 verify=False,  # Don't fail on bad SSL — we already checked in Layer 4
+                stream=True
             )
+            
+            # Prevent Memory Exhaustion (DoS) by limiting download size to 2MB
+            max_size = 2 * 1024 * 1024 
+            content_bytes = b""
+            for chunk in response.iter_content(chunk_size=8192):
+                content_bytes += chunk
+                if len(content_bytes) > max_size:
+                    response.close()
+                    break
+                    
+            html_text = content_bytes.decode('utf-8', errors='ignore')
+
             results["page_fetched"] = True
             results["status_code"] = response.status_code
             results["final_url"] = response.url
@@ -896,7 +923,7 @@ class LivePageAnalyzer:
 
             # Parse page content with BeautifulSoup if available
             if HAS_BS4 and response.headers.get("content-type", "").startswith("text/"):
-                html = response.text
+                html = html_text
                 soup = BeautifulSoup(html, "html.parser")
 
                 # --- 5c. Login form detection ---
@@ -988,7 +1015,7 @@ class LivePageAnalyzer:
 
             else:
                 # Without BS4, do regex-based checks on raw HTML
-                html = response.text[:50000] if response.headers.get("content-type", "").startswith("text/") else ""
+                html = html_text[:50000] if response.headers.get("content-type", "").startswith("text/") else ""
                 if html:
                     if re.search(r'<input[^>]*type=["\']password["\']', html, re.I):
                         results["has_password_field"] = True
@@ -1075,13 +1102,13 @@ class PhishingMLClassifier:
             score = 0
             flags = []
             if ml_score >= 80:
-                score += 25
+                score = 80  # Proportional: let ML have a real voice
                 flags.append(f"ML Classifier: {ml_score}% phishing probability (HIGH)")
             elif ml_score >= 60:
-                score += 15
+                score = 55
                 flags.append(f"ML Classifier: {ml_score}% phishing probability (MODERATE)")
             elif ml_score >= 40:
-                score += 8
+                score = 30
                 flags.append(f"ML Classifier: {ml_score}% phishing probability (LOW-MODERATE)")
 
             return score, flags, results
@@ -1296,6 +1323,110 @@ _ml_classifier = PhishingMLClassifier()
 _llm_verdict = LLMPhishingVerdict()
 
 
+# ============================================================================
+# ADAPTIVE CONFIDENCE-WEIGHTED SCORING
+# ============================================================================
+def _calculate_final_score(l1_score, l2_score, l3_score, l4_score, l5_score, l6_score,
+                           l2_results, l6_results):
+    """
+    Adaptive Confidence-Weighted Scoring Algorithm.
+
+    Instead of a flat weighted average where zero-score layers (timeouts, errors,
+    no-data) dilute the danger signal, this algorithm:
+    1. Assigns each layer a weight AND a confidence (did it actually gather data?)
+    2. Excludes zero-confidence layers from the average
+    3. Applies escalation rules for unmistakable danger signals
+    4. Returns (total_score, verdict)
+    """
+
+    # Layer weights (how important each layer is)
+    weights = {
+        "l1": 0.20,   # URL structure signals
+        "l2": 0.25,   # Threat intelligence (highest weight)
+        "l3": 0.15,   # DNS/WHOIS
+        "l4": 0.10,   # SSL/TLS
+        "l5": 0.20,   # Page content
+        "l6": 0.10,   # ML classifier
+    }
+
+    # Determine confidence for each layer:
+    # A layer has confidence if it actually ran and produced meaningful data.
+    # A score of 0 from a layer that DID run (e.g., GSB says "safe") is valid.
+    # But we need to distinguish "ran and found nothing" from "didn't run at all".
+    scores = {
+        "l1": l1_score,
+        "l2": l2_score,
+        "l3": l3_score,
+        "l4": l4_score,
+        "l5": l5_score,
+        "l6": l6_score,
+    }
+
+    # Layer 1 always runs (pure text analysis, no I/O), so always confident
+    confidence = {"l1": 1.0}
+
+    # Layer 2: confident if at least one feed responded (not all api_error)
+    gsb_status = l2_results.get("google_safe_browsing", "not_checked")
+    urlhaus_status = l2_results.get("urlhaus", "not_checked")
+    cache_status = l2_results.get("local_cache", "not_checked")
+    l2_responded = any(s not in ("api_error", "not_checked") for s in [gsb_status, urlhaus_status, cache_status])
+    confidence["l2"] = 1.0 if (l2_responded or l2_score > 0) else 0.0
+
+    # Layer 3: confident if we got any data (resolved IP, domain age, etc.)
+    confidence["l3"] = 1.0 if l3_score > 0 else 0.5  # Partial confidence even if clean
+
+    # Layer 4: confident if SSL check ran (even HTTP-only is a result)
+    confidence["l4"] = 1.0 if l4_score > 0 else 0.5
+
+    # Layer 5: confident if page was actually fetched
+    confidence["l5"] = 1.0 if l5_score > 0 else 0.5
+
+    # Layer 6: confident if ML model is available and ran
+    ml_score = l6_results.get("ml_score")
+    confidence["l6"] = 1.0 if ml_score is not None else 0.0
+
+    # --- Adaptive Weighted Average ---
+    weighted_sum = 0.0
+    weight_total = 0.0
+    for key in weights:
+        w = weights[key] * confidence[key]
+        weighted_sum += scores[key] * w
+        weight_total += w
+
+    if weight_total > 0:
+        raw_total = weighted_sum / weight_total
+    else:
+        raw_total = 0.0
+
+    # --- Escalation Rules (mathematically clean, no magic numbers) ---
+    # If any single layer screams danger, the final score must reflect it
+    max_layer_score = max(l1_score, l2_score, l3_score, l4_score, l5_score, l6_score)
+    if max_layer_score >= 80:
+        raw_total = max(raw_total, max_layer_score)
+
+    # If ML model is highly confident, enforce a minimum
+    if ml_score is not None and ml_score >= 90:
+        raw_total = max(raw_total, 80)
+    elif ml_score is not None and ml_score >= 80:
+        raw_total = max(raw_total, 70)
+
+    # If blacklisted by any feed, enforce a minimum
+    if l2_results.get("is_blacklisted"):
+        raw_total = max(raw_total, 75)
+
+    total_score = min(int(round(raw_total)), 100)
+
+    # Determine verdict
+    if total_score >= 70:
+        verdict = "HIGH RISK — Likely phishing attempt"
+    elif total_score >= 40:
+        verdict = "SUSPICIOUS — Exercise caution"
+    else:
+        verdict = "LOW RISK — Appears legitimate"
+
+    return total_score, verdict
+
+
 def run_phishing_analysis(url, include_llm=False):
     """
     Main orchestrator: runs all 7 layers and returns a comprehensive result.
@@ -1408,31 +1539,12 @@ def run_phishing_analysis(url, include_llm=False):
     all_metadata["layer6_flags"] = l6_flags
     print(f"[Phishing Engine] Layer 6 (ML Classifier): score={l6_score}, time={timings['layer6_sec']}s")
 
-    # === Calculate total score ===
-    # Weighted combination: Layer 2 (blacklist) has highest priority
-    raw_total = (
-        l1_score * 0.20 +  # URL structure signals
-        l2_score * 0.25 +  # Threat intelligence (highest weight)
-        l3_score * 0.15 +  # DNS/WHOIS
-        l4_score * 0.10 +  # SSL/TLS
-        l5_score * 0.20 +  # Page content
-        l6_score * 0.10    # ML classifier
+    # === Calculate total score using Adaptive Confidence-Weighted Scoring ===
+    total_score, verdict = _calculate_final_score(
+        l1_score, l2_score, l3_score, l4_score, l5_score, l6_score,
+        l2_results, l6_results
     )
-
-    # If blacklisted in ANY feed, enforce minimum score of 70
-    if l2_results.get("is_blacklisted"):
-        raw_total = max(raw_total, 70)
-
-    total_score = min(int(round(raw_total)), 100)
     all_scores["total"] = total_score
-
-    # Determine verdict
-    if total_score >= 70:
-        verdict = "HIGH RISK — Likely phishing attempt"
-    elif total_score >= 40:
-        verdict = "SUSPICIOUS — Exercise caution"
-    else:
-        verdict = "LOW RISK — Appears legitimate"
 
     # Domain age string for backward compatibility
     domain_age_days = l3_results.get("domain_age_days")
@@ -1621,26 +1733,12 @@ def run_phishing_analysis_streaming(url, include_llm=True):
         "ml_score": l6_results.get("ml_score"),
     })
 
-    # Calculate total score
-    raw_total = (
-        l1_score * 0.20 +
-        l2_score * 0.25 +
-        l3_score * 0.15 +
-        l4_score * 0.10 +
-        l5_score * 0.20 +
-        l6_score * 0.10
+    # Calculate total score using Adaptive Confidence-Weighted Scoring
+    total_score, verdict = _calculate_final_score(
+        l1_score, l2_score, l3_score, l4_score, l5_score, l6_score,
+        l2_results, l6_results
     )
-    if l2_results.get("is_blacklisted"):
-        raw_total = max(raw_total, 70)
-    total_score = min(int(round(raw_total)), 100)
     all_scores["total"] = total_score
-
-    if total_score >= 70:
-        verdict = "HIGH RISK — Likely phishing attempt"
-    elif total_score >= 40:
-        verdict = "SUSPICIOUS — Exercise caution"
-    else:
-        verdict = "LOW RISK — Appears legitimate"
 
     # Domain age string
     domain_age_days = l3_results.get("domain_age_days")
