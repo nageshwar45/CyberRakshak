@@ -188,8 +188,10 @@ def scan_apk_stream():
     if not file.filename.lower().endswith(".apk"):
         return jsonify({"status": "error", "message": "Only APK files are allowed"}), 400
 
-    # 2. Save the APK safely
-    filename = secure_filename(file.filename)
+    # 2. Save the APK safely with a unique ID to prevent concurrent overwrite
+    unique_id = str(uuid.uuid4())[:8]
+    original_name = secure_filename(file.filename)
+    filename = f"{unique_id}_{original_name}"
     filepath = os.path.join(app.config["UPLOAD_FOLDER"], filename)
     file.save(filepath)
 
@@ -494,7 +496,9 @@ def scan_apk():
         }), 400
 
     # 2. Save the APK safely
-    filename = secure_filename(file.filename)
+    unique_id = str(uuid.uuid4())[:8]
+    original_name = secure_filename(file.filename)
+    filename = f"{unique_id}_{original_name}"
     filepath = os.path.join(app.config["UPLOAD_FOLDER"], filename)
     file.save(filepath)
 
@@ -609,7 +613,9 @@ def scan_quick():
     if file.filename == '' or not file.filename.lower().endswith('.apk'):
         return jsonify({'status': 'error', 'message': 'Invalid APK file'}), 400
 
-    filename = secure_filename(file.filename)
+    unique_id = str(uuid.uuid4())[:8]
+    original_name = secure_filename(file.filename)
+    filename = f"{unique_id}_{original_name}"
     filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
     file.save(filepath)
 
@@ -666,7 +672,9 @@ def lab_analyze_stream():
     if file.filename == '' or not file.filename.lower().endswith('.apk'):
         return jsonify({'status': 'error', 'message': 'Invalid APK file'}), 400
 
-    filename = secure_filename(file.filename)
+    unique_id = str(uuid.uuid4())[:8]
+    original_name = secure_filename(file.filename)
+    filename = f"{unique_id}_{original_name}"
     filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
     file.save(filepath)
     session_id = str(uuid.uuid4())
