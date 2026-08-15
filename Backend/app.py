@@ -180,8 +180,6 @@ def scan_apk_stream():
     # 1. Validation Checks
     if "file" not in request.files:
         return jsonify({"status": "error", "message": "No file uploaded"}), 400
-        
-    include_llm = request.args.get("include_llm", "true").lower() == "true"
 
     file = request.files["file"]
     if file.filename == "":
@@ -251,47 +249,48 @@ def scan_apk_stream():
                 "time_sec": round(time_dynamic, 2),
             })
 
-            # === Brain 3: LLM Extraction & Streaming (optional) ===
+            # === Brain 3: LLM Extraction & Streaming ===
             time_extract = 0.0
             time_llm = 0.0
+            prompt = ""
+            extract_error = None
             
-            if include_llm:
-                yield _sse_event("phase", {"phase": "brain3_extract", "message": "Running Brain 3: Extracting APK Blueprint..."})
-                t2 = time.time()
-                llm_context = prepare_llm_context(filepath, static_score=static_score, dynamic_score=dynamic_score)
-                time_extract = time.time() - t2
+            yield _sse_event("phase", {"phase": "brain3_extract", "message": "Running Brain 3: Extracting APK Blueprint..."})
+            t2 = time.time()
+            llm_context = prepare_llm_context(filepath, static_score=static_score, dynamic_score=dynamic_score)
+            time_extract = time.time() - t2
 
-                app_blueprint = llm_context.get("app_blueprint", {})
-                prompt = llm_context.get("prompt", "")
-                extract_error = llm_context.get("error")
+            app_blueprint = llm_context.get("app_blueprint", {})
+            prompt = llm_context.get("prompt", "")
+            extract_error = llm_context.get("error")
 
-                # Send blueprint + prompt immediately (user sees UI blueprint while LLM thinks)
-                yield _sse_event("brain3_context", {
-                    "app_blueprint": app_blueprint,
-                    "llm_prompt": prompt,
-                    "extract_time_sec": round(time_extract, 2),
-                    "error": extract_error,
-                })
+            # Send blueprint + prompt immediately (user sees UI blueprint while LLM thinks)
+            yield _sse_event("brain3_context", {
+                "app_blueprint": app_blueprint,
+                "llm_prompt": prompt,
+                "extract_time_sec": round(time_extract, 2),
+                "error": extract_error,
+            })
 
-                # === Brain 3: LLM Streaming (SEMAPHORE-PROTECTED) ===
-                if prompt and not extract_error:
-                    yield _sse_event("phase", {"phase": "brain3_stream", "message": "Brain 3: Generating LLM threat analysis..."})
-                    t3 = time.time()
+            # === Brain 3: LLM Streaming (SEMAPHORE-PROTECTED) ===
+            if prompt and not extract_error:
+                yield _sse_event("phase", {"phase": "brain3_stream", "message": "Brain 3: Generating LLM threat analysis..."})
+                t3 = time.time()
 
-                    if llm_semaphore.acquire(timeout=300):
-                        try:
-                            for token in stream_ollama_tokens(prompt):
-                                yield _sse_event("llm_token", {"token": token})
-                        finally:
-                            llm_semaphore.release()
-                    else:
-                        yield _sse_event("llm_token", {"token": "[LLM is busy with another request. Please try again shortly.]"})
+                if llm_semaphore.acquire(timeout=300):
+                    try:
+                        for token in stream_ollama_tokens(prompt):
+                            yield _sse_event("llm_token", {"token": token})
+                    finally:
+                        llm_semaphore.release()
+                else:
+                    yield _sse_event("llm_token", {"token": "[LLM is busy with another request. Please try again shortly.]"})
 
-                    time_llm = time.time() - t3
-                    yield _sse_event("brain3_done", {"time_sec": round(time_llm, 2)})
-                elif extract_error:
-                    yield _sse_event("llm_token", {"token": extract_error})
-                    yield _sse_event("brain3_done", {"time_sec": 0})
+                time_llm = time.time() - t3
+                yield _sse_event("brain3_done", {"time_sec": round(time_llm, 2)})
+            elif extract_error:
+                yield _sse_event("llm_token", {"token": extract_error})
+                yield _sse_event("brain3_done", {"time_sec": 0})
 
             # === Final Summary ===
             time_total = time.time() - start_total
@@ -335,6 +334,121 @@ def scan_apk_stream():
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",  # Disable nginx buffering
+            "Connection": "keep-alive",
+        },
+    )
+
+
+# ---------------------------------------------------------
+# SSE QUICK STREAMING ENDPOINT (Brain 1 + 2 ONLY)
+# Provides real-time queue position without LLM processing
+# ---------------------------------------------------------
+@app.route("/api/scan-quick-stream", methods=["POST"])
+def scan_quick_stream():
+    if "file" not in request.files:
+        return jsonify({"status": "error", "message": "No file uploaded"}), 400
+
+    file = request.files["file"]
+    if file.filename == "":
+        return jsonify({"status": "error", "message": "No file selected"}), 400
+
+    if not file.filename.lower().endswith(".apk"):
+        return jsonify({"status": "error", "message": "Only APK files are allowed"}), 400
+
+    filename = secure_filename(file.filename)
+    filepath = os.path.join(app.config["UPLOAD_FOLDER"], filename)
+    file.save(filepath)
+
+    def generate():
+        try:
+            start_total = time.time()
+
+            # === Brain 1: Static Analysis ===
+            yield _sse_event("phase", {"phase": "brain1", "message": "Running Brain 1: Static Analysis..."})
+            t0 = time.time()
+            static_score, extracted_permissions = run_static_analysis(filepath)
+            time_static = time.time() - t0
+
+            yield _sse_event("brain1", {
+                "static_score": static_score,
+                "permissions": extracted_permissions,
+                "time_sec": round(time_static, 2),
+            })
+
+            # === Brain 2: Dynamic Analysis (QUEUE-PROTECTED) ===
+            yield _sse_event("phase", {"phase": "brain2", "message": "Running Brain 2: Dynamic Sandbox Detonation..."})
+            task_id = emulator_queue.enqueue(filename)
+            yield _sse_event("queue_task_id", {"task_id": task_id})
+
+            t1 = time.time()
+            got_turn = False
+            for event in emulator_queue.wait_for_turn_stream(task_id, timeout=600):
+                if event is True:
+                    got_turn = True
+                    break
+                elif event is False:
+                    got_turn = False
+                    break
+                elif isinstance(event, int):
+                    yield _sse_event("queue", {
+                        "position": event,
+                        "estimated_wait_sec": event * 90,
+                        "message": f"You are #{event} in queue. Estimated wait: ~{event * 90 // 60} min"
+                    })
+
+            if not got_turn:
+                yield _sse_event("queue_timeout", {"message": "Queue wait cancelled or timeout exceeded."})
+                dynamic_score = 0.0
+                time_dynamic = time.time() - t1
+            else:
+                try:
+                    dynamic_result = run_dynamic_analysis(filepath)
+                    dynamic_score = dynamic_result.get("dynamic_score", 0.0)
+                    time_dynamic = time.time() - t1
+                finally:
+                    emulator_queue.release(task_id)
+
+            yield _sse_event("brain2", {
+                "dynamic_score": round(dynamic_score, 2),
+                "time_sec": round(time_dynamic, 2),
+            })
+
+            time_total = time.time() - start_total
+            print("\n" + "="*50)
+            print("========== QUICK SCAN TIMING SUMMARY ==========")
+            print("="*50)
+            print(f"Brain 1 (Static Analysis):  {time_static:.2f} seconds")
+            print(f"Brain 2 (Dynamic Analysis): {time_dynamic:.2f} seconds")
+            print(f"Total Processing Time:      {time_total:.2f} seconds")
+            print("="*50 + "\n")
+
+            yield _sse_event("done", {
+                "filename": filename,
+                "timings": {
+                    "static_analysis_sec": round(time_static, 2),
+                    "dynamic_analysis_sec": round(time_dynamic, 2),
+                    "llm_analysis_sec": 0,
+                    "total_sec": round(time_total, 2),
+                },
+            })
+
+        except Exception as e:
+            print(f"[Backend Error] Quick stream scan failed: {e}")
+            yield _sse_event("error", {"message": f"Analysis failed: {str(e)}"})
+
+        finally:
+            if os.path.exists(filepath):
+                try:
+                    os.remove(filepath)
+                except Exception:
+                    pass
+
+    return Response(
+        generate(),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
             "Connection": "keep-alive",
         },
     )
