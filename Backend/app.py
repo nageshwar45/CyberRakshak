@@ -180,6 +180,8 @@ def scan_apk_stream():
     # 1. Validation Checks
     if "file" not in request.files:
         return jsonify({"status": "error", "message": "No file uploaded"}), 400
+        
+    include_llm = request.args.get("include_llm", "true").lower() == "true"
 
     file = request.files["file"]
     if file.filename == "":
@@ -216,18 +218,24 @@ def scan_apk_stream():
             yield _sse_event("queue_task_id", {"task_id": task_id})
 
             # Wait for our turn (with queue position updates)
-            position = emulator_queue.get_position(task_id)
-            if position > 0:
-                yield _sse_event("queue", {
-                    "position": position,
-                    "estimated_wait_sec": position * 90,
-                    "message": f"You are #{position} in queue. Estimated wait: ~{position * 90 // 60} min"
-                })
-
             t1 = time.time()
-            got_turn = emulator_queue.wait_for_turn(task_id, timeout=600)
+            got_turn = False
+            for event in emulator_queue.wait_for_turn_stream(task_id, timeout=600):
+                if event is True:
+                    got_turn = True
+                    break
+                elif event is False:
+                    got_turn = False
+                    break
+                elif isinstance(event, int):
+                    yield _sse_event("queue", {
+                        "position": event,
+                        "estimated_wait_sec": event * 90,
+                        "message": f"You are #{event} in queue. Estimated wait: ~{event * 90 // 60} min"
+                    })
+
             if not got_turn:
-                yield _sse_event("queue_timeout", {"message": "Queue wait exceeded 10 minutes. Analysis cancelled."})
+                yield _sse_event("queue_timeout", {"message": "Queue wait cancelled or timeout exceeded."})
                 dynamic_score = 0.0
                 time_dynamic = time.time() - t1
             else:
@@ -243,43 +251,47 @@ def scan_apk_stream():
                 "time_sec": round(time_dynamic, 2),
             })
 
-            # === Brain 3: LLM Extraction (prompt + blueprint) ===
-            yield _sse_event("phase", {"phase": "brain3_extract", "message": "Running Brain 3: Extracting APK Blueprint..."})
-            t2 = time.time()
-            llm_context = prepare_llm_context(filepath, static_score=static_score, dynamic_score=dynamic_score)
-            time_extract = time.time() - t2
+            # === Brain 3: LLM Extraction & Streaming (optional) ===
+            time_extract = 0.0
+            time_llm = 0.0
+            
+            if include_llm:
+                yield _sse_event("phase", {"phase": "brain3_extract", "message": "Running Brain 3: Extracting APK Blueprint..."})
+                t2 = time.time()
+                llm_context = prepare_llm_context(filepath, static_score=static_score, dynamic_score=dynamic_score)
+                time_extract = time.time() - t2
 
-            app_blueprint = llm_context.get("app_blueprint", {})
-            prompt = llm_context.get("prompt", "")
-            extract_error = llm_context.get("error")
+                app_blueprint = llm_context.get("app_blueprint", {})
+                prompt = llm_context.get("prompt", "")
+                extract_error = llm_context.get("error")
 
-            # Send blueprint + prompt immediately (user sees UI blueprint while LLM thinks)
-            yield _sse_event("brain3_context", {
-                "app_blueprint": app_blueprint,
-                "llm_prompt": prompt,
-                "extract_time_sec": round(time_extract, 2),
-                "error": extract_error,
-            })
+                # Send blueprint + prompt immediately (user sees UI blueprint while LLM thinks)
+                yield _sse_event("brain3_context", {
+                    "app_blueprint": app_blueprint,
+                    "llm_prompt": prompt,
+                    "extract_time_sec": round(time_extract, 2),
+                    "error": extract_error,
+                })
 
-            # === Brain 3: LLM Streaming (SEMAPHORE-PROTECTED) ===
-            if prompt and not extract_error:
-                yield _sse_event("phase", {"phase": "brain3_stream", "message": "Brain 3: Generating LLM threat analysis..."})
-                t3 = time.time()
+                # === Brain 3: LLM Streaming (SEMAPHORE-PROTECTED) ===
+                if prompt and not extract_error:
+                    yield _sse_event("phase", {"phase": "brain3_stream", "message": "Brain 3: Generating LLM threat analysis..."})
+                    t3 = time.time()
 
-                if llm_semaphore.acquire(timeout=300):
-                    try:
-                        for token in stream_ollama_tokens(prompt):
-                            yield _sse_event("llm_token", {"token": token})
-                    finally:
-                        llm_semaphore.release()
-                else:
-                    yield _sse_event("llm_token", {"token": "[LLM is busy with another request. Please try again shortly.]"})
+                    if llm_semaphore.acquire(timeout=300):
+                        try:
+                            for token in stream_ollama_tokens(prompt):
+                                yield _sse_event("llm_token", {"token": token})
+                        finally:
+                            llm_semaphore.release()
+                    else:
+                        yield _sse_event("llm_token", {"token": "[LLM is busy with another request. Please try again shortly.]"})
 
-                time_llm = time.time() - t3
-                yield _sse_event("brain3_done", {"time_sec": round(time_llm, 2)})
-            elif extract_error:
-                yield _sse_event("llm_token", {"token": extract_error})
-                yield _sse_event("brain3_done", {"time_sec": 0})
+                    time_llm = time.time() - t3
+                    yield _sse_event("brain3_done", {"time_sec": round(time_llm, 2)})
+                elif extract_error:
+                    yield _sse_event("llm_token", {"token": extract_error})
+                    yield _sse_event("brain3_done", {"time_sec": 0})
 
             # === Final Summary ===
             time_total = time.time() - start_total

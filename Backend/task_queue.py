@@ -106,6 +106,50 @@ class EmulatorQueue:
         print(f"[Queue] Task {task_id} timed out after {timeout}s.")
         return False
 
+    def wait_for_turn_stream(self, task_id: str, timeout: float = 600):
+        """
+        Generator that yields queue positions while waiting.
+        Yields True when the emulator is acquired.
+        Yields False if cancelled or timed out.
+        """
+        deadline = time.time() + timeout
+        poll_interval = 2.0  # Yield every 2 seconds
+
+        while time.time() < deadline:
+            if task_id in self._cancelled:
+                self._cleanup_task(task_id)
+                print(f"[Queue] Task {task_id} was cancelled while waiting.")
+                yield False
+                return
+
+            with self._lock:
+                if not self._queue:
+                    yield False
+                    return
+                first_id = next(iter(self._queue))
+
+            if first_id == task_id:
+                acquired = self._emulator_lock.acquire(timeout=5)
+                if acquired:
+                    with self._lock:
+                        if task_id in self._queue:
+                            self._queue[task_id]["status"] = "running"
+                            self._queue[task_id]["started_at"] = time.time()
+                        self._current_task_id = task_id
+                    print(f"[Queue] Task {task_id} acquired emulator.")
+                    yield True
+                    return
+            
+            position = self.get_position(task_id)
+            if position > 0:
+                yield position
+
+            time.sleep(poll_interval)
+
+        self._cleanup_task(task_id)
+        print(f"[Queue] Task {task_id} timed out after {timeout}s.")
+        yield False
+
     def release(self, task_id: str):
         """Release the emulator after analysis completes (or fails)."""
         with self._lock:

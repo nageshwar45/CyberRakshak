@@ -211,6 +211,7 @@ class ApiService {
   /// Progress and results are delivered via callbacks.
   static Future<ScanResult> scanApkStream({
     required String filePath,
+    bool includeLlm = true,
     OnPhaseCallback? onPhase,
     OnBrain1Callback? onBrain1,
     OnBrain2Callback? onBrain2,
@@ -233,7 +234,8 @@ class ApiService {
     }
 
     // Build multipart request manually for streaming response
-    final uri = Uri.parse(ApiConfig.scanStreamEndpoint);
+    final urlStr = '${ApiConfig.scanStreamEndpoint}?include_llm=$includeLlm';
+    final uri = Uri.parse(urlStr);
     final request = http.MultipartRequest('POST', uri);
     request.files.add(await http.MultipartFile.fromPath('file', filePath));
 
@@ -422,6 +424,7 @@ class ApiService {
     try {
       await scanApkStream(
         filePath: filePath,
+        includeLlm: false,
         onProgress: onProgress,
         onQueue: onQueue,
         onQueueTaskId: onQueueTaskId,
