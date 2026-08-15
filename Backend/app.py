@@ -23,6 +23,9 @@ from llm_engine import run_llm_analysis, prepare_llm_context, stream_ollama_toke
 # Import Phishing Engine (7-Layer Phishing Fortress)
 from phishing_engine import run_phishing_analysis, run_phishing_analysis_streaming
 
+# Import Task Queue System (Multi-User Support)
+from task_queue import emulator_queue, llm_semaphore
+
 app = Flask(__name__)
 # Allow all origins (CORS) for Flutter mobile app connectivity
 CORS(app, resources={r"/api/*": {"origins": "*"}})
@@ -207,12 +210,33 @@ def scan_apk_stream():
                 "time_sec": round(time_static, 2),
             })
 
-            # === Brain 2: Dynamic Analysis ===
+            # === Brain 2: Dynamic Analysis (QUEUE-PROTECTED) ===
             yield _sse_event("phase", {"phase": "brain2", "message": "Running Brain 2: Dynamic Sandbox Detonation..."})
+            task_id = emulator_queue.enqueue(filename)
+            yield _sse_event("queue_task_id", {"task_id": task_id})
+
+            # Wait for our turn (with queue position updates)
+            position = emulator_queue.get_position(task_id)
+            if position > 0:
+                yield _sse_event("queue", {
+                    "position": position,
+                    "estimated_wait_sec": position * 90,
+                    "message": f"You are #{position} in queue. Estimated wait: ~{position * 90 // 60} min"
+                })
+
             t1 = time.time()
-            dynamic_result = run_dynamic_analysis(filepath)
-            dynamic_score = dynamic_result.get("dynamic_score", 0.0)
-            time_dynamic = time.time() - t1
+            got_turn = emulator_queue.wait_for_turn(task_id, timeout=600)
+            if not got_turn:
+                yield _sse_event("queue_timeout", {"message": "Queue wait exceeded 10 minutes. Analysis cancelled."})
+                dynamic_score = 0.0
+                time_dynamic = time.time() - t1
+            else:
+                try:
+                    dynamic_result = run_dynamic_analysis(filepath)
+                    dynamic_score = dynamic_result.get("dynamic_score", 0.0)
+                    time_dynamic = time.time() - t1
+                finally:
+                    emulator_queue.release(task_id)
 
             yield _sse_event("brain2", {
                 "dynamic_score": round(dynamic_score, 2),
@@ -237,13 +261,19 @@ def scan_apk_stream():
                 "error": extract_error,
             })
 
-            # === Brain 3: LLM Streaming (token by token like ChatGPT) ===
+            # === Brain 3: LLM Streaming (SEMAPHORE-PROTECTED) ===
             if prompt and not extract_error:
                 yield _sse_event("phase", {"phase": "brain3_stream", "message": "Brain 3: Generating LLM threat analysis..."})
                 t3 = time.time()
 
-                for token in stream_ollama_tokens(prompt):
-                    yield _sse_event("llm_token", {"token": token})
+                if llm_semaphore.acquire(timeout=300):
+                    try:
+                        for token in stream_ollama_tokens(prompt):
+                            yield _sse_event("llm_token", {"token": token})
+                    finally:
+                        llm_semaphore.release()
+                else:
+                    yield _sse_event("llm_token", {"token": "[LLM is busy with another request. Please try again shortly.]"})
 
                 time_llm = time.time() - t3
                 yield _sse_event("brain3_done", {"time_sec": round(time_llm, 2)})
@@ -338,16 +368,30 @@ def scan_apk():
         t1 = time.time()
         time_static = t1 - t0
 
-        # 4. Brain 2: Execute Dynamic Analysis Blueprint
+        # 4. Brain 2: Execute Dynamic Analysis Blueprint (QUEUE-PROTECTED)
         t2 = time.time()
-        dynamic_result = run_dynamic_analysis(filepath)
-        dynamic_score = dynamic_result.get("dynamic_score", 92.4)
+        task_id = emulator_queue.enqueue(filename)
+        got_turn = emulator_queue.wait_for_turn(task_id, timeout=600)
+        if got_turn:
+            try:
+                dynamic_result = run_dynamic_analysis(filepath)
+                dynamic_score = dynamic_result.get("dynamic_score", 0.0)
+            finally:
+                emulator_queue.release(task_id)
+        else:
+            dynamic_score = 0.0
         t3 = time.time()
         time_dynamic = t3 - t2
 
-        # 5. Brain 3: Execute LLM Threat Intelligence (Ollama gemma4:12b)
+        # 5. Brain 3: Execute LLM Threat Intelligence (SEMAPHORE-PROTECTED)
         t4 = time.time()
-        llm_res = run_llm_analysis(filepath, static_score=static_score, dynamic_score=dynamic_score)
+        if llm_semaphore.acquire(timeout=300):
+            try:
+                llm_res = run_llm_analysis(filepath, static_score=static_score, dynamic_score=dynamic_score)
+            finally:
+                llm_semaphore.release()
+        else:
+            llm_res = {"summary": "[LLM busy, please retry]", "prompt": "", "app_blueprint": {}}
         t5 = time.time()
         time_llm = t5 - t4
         
@@ -435,9 +479,18 @@ def scan_quick():
         static_score, extracted_permissions = run_static_analysis(filepath)
         time_static = time.time() - t0
 
+        # Dynamic Analysis (QUEUE-PROTECTED)
         t1 = time.time()
-        dynamic_result = run_dynamic_analysis(filepath)
-        dynamic_score = dynamic_result.get('dynamic_score', 0.0)
+        task_id = emulator_queue.enqueue(filename)
+        got_turn = emulator_queue.wait_for_turn(task_id, timeout=600)
+        if got_turn:
+            try:
+                dynamic_result = run_dynamic_analysis(filepath)
+                dynamic_score = dynamic_result.get('dynamic_score', 0.0)
+            finally:
+                emulator_queue.release(task_id)
+        else:
+            dynamic_score = 0.0
         time_dynamic = time.time() - t1
 
         return jsonify({
@@ -505,9 +558,16 @@ def lab_analyze_stream():
             if prompt and not extract_error:
                 yield _sse_event('phase', {'phase': 'brain3_stream', 'message': 'Generating LLM analysis...'})
                 full_response = ''
-                for token in stream_ollama_tokens(prompt):
-                    full_response += token
-                    yield _sse_event('llm_token', {'token': token})
+                if llm_semaphore.acquire(timeout=300):
+                    try:
+                        for token in stream_ollama_tokens(prompt):
+                            full_response += token
+                            yield _sse_event('llm_token', {'token': token})
+                    finally:
+                        llm_semaphore.release()
+                else:
+                    full_response = '[LLM is busy with another request. Please try again shortly.]'
+                    yield _sse_event('llm_token', {'token': full_response})
                 
                 # Save the assistant response to memory
                 if session_id in lab_sessions:
@@ -551,9 +611,16 @@ def lab_chat():
     def generate():
         try:
             full_response = ''
-            for token in stream_ollama_chat(messages):
-                full_response += token
-                yield _sse_event('chat_token', {'token': token})
+            if llm_semaphore.acquire(timeout=300):
+                try:
+                    for token in stream_ollama_chat(messages):
+                        full_response += token
+                        yield _sse_event('chat_token', {'token': token})
+                finally:
+                    llm_semaphore.release()
+            else:
+                full_response = '[LLM is busy with another request. Please try again shortly.]'
+                yield _sse_event('chat_token', {'token': full_response})
             
             # Save the assistant response
             lab_sessions[session_id]['messages'].append({'role': 'assistant', 'content': full_response})
@@ -563,6 +630,34 @@ def lab_chat():
             yield _sse_event('error', {'message': f'Chat failed: {str(e)}'})
 
     return Response(generate(), mimetype='text/event-stream', headers={'Cache-Control': 'no-cache', 'Connection': 'keep-alive'})
+
+
+# ---------------------------------------------------------
+# QUEUE STATUS ENDPOINT (for Flutter queue position polling)
+# ---------------------------------------------------------
+@app.route("/api/queue-status", methods=["GET"])
+def queue_status():
+    return jsonify({
+        "emulator": emulator_queue.get_queue_status(),
+        "llm": llm_semaphore.get_load(),
+    }), 200
+
+
+# ---------------------------------------------------------
+# QUEUE CANCEL ENDPOINT (user cancels their place in queue)
+# ---------------------------------------------------------
+@app.route("/api/queue-cancel", methods=["POST"])
+def queue_cancel():
+    data = request.get_json()
+    task_id = data.get("task_id") if data else None
+    if not task_id:
+        return jsonify({"status": "error", "message": "Missing task_id"}), 400
+
+    cancelled = emulator_queue.cancel(task_id)
+    if cancelled:
+        return jsonify({"status": "ok", "message": "Task cancelled successfully"}), 200
+    else:
+        return jsonify({"status": "error", "message": "Task not found or already running"}), 404
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
   String _currentPhaseMessage = '';
   final List<Map<String, dynamic>> _layerResults = [];
   Map<String, dynamic>? _scoreData;
+  Map<String, dynamic>? _threatProfile;
   String _llmVerdict = '';
   bool _llmStreaming = false;
   bool _isStreaming = false;
@@ -191,6 +192,12 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
         if (_scoreData != null) ...[
           const SizedBox(height: 16),
           _buildScoreCard(isDark),
+        ],
+
+        // Threat Profile card ("URL True Motive")
+        if (_threatProfile != null) ...[
+          const SizedBox(height: 16),
+          _buildThreatProfileCard(isDark),
         ],
 
         // LLM streaming section
@@ -551,6 +558,13 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
               ),
             )),
           ],
+          // Threat Profile ("URL True Motive") section
+          if (result.threatProfile != null) ...[
+            const SizedBox(height: 15),
+            const Divider(),
+            const SizedBox(height: 10),
+            _buildThreatProfileSection(result.threatProfile!, isDark),
+          ],
           // LLM Verdict section (if available)
           if (result.llmVerdict != null && result.llmVerdict!.isNotEmpty) ...[
             const SizedBox(height: 15),
@@ -584,6 +598,7 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
                 _analysisResult = null;
                 _layerResults.clear();
                 _scoreData = null;
+                _threatProfile = null;
                 _llmVerdict = '';
               }),
               child: const Text("CLEAR RESULTS", style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold)),
@@ -610,6 +625,400 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
           ),
         ],
       ),
+    );
+  }
+
+  // ──────────────────────────────────────────────────────
+  // THREAT PROFILE CARD — "URL True Motive"
+  // Shows during streaming and in final report
+  // ──────────────────────────────────────────────────────
+
+  static const _categoryColors = {
+    'MALWARE_DISTRIBUTION': Color(0xFFD32F2F),
+    'CREDENTIAL_HARVESTING': Color(0xFFE65100),
+    'FINANCIAL_FRAUD': Color(0xFFC62828),
+    'PHISHING_REDIRECT': Color(0xFFEF6C00),
+    'DATA_EXFILTRATION': Color(0xFF6A1B9A),
+    'SOCIAL_ENGINEERING': Color(0xFFF57F17),
+    'SUSPICIOUS_INFRASTRUCTURE': Color(0xFF455A64),
+    'UNCLASSIFIED_THREAT': Color(0xFF757575),
+  };
+
+  static const _categoryIcons = {
+    'MALWARE_DISTRIBUTION': Icons.bug_report_rounded,
+    'CREDENTIAL_HARVESTING': Icons.password_rounded,
+    'FINANCIAL_FRAUD': Icons.account_balance_rounded,
+    'PHISHING_REDIRECT': Icons.swap_calls_rounded,
+    'DATA_EXFILTRATION': Icons.cloud_download_rounded,
+    'SOCIAL_ENGINEERING': Icons.psychology_alt_rounded,
+    'SUSPICIOUS_INFRASTRUCTURE': Icons.dns_rounded,
+    'UNCLASSIFIED_THREAT': Icons.warning_rounded,
+  };
+
+  static const _categoryLabels = {
+    'MALWARE_DISTRIBUTION': 'Malware Distribution',
+    'CREDENTIAL_HARVESTING': 'Credential Harvesting',
+    'FINANCIAL_FRAUD': 'Financial Fraud',
+    'PHISHING_REDIRECT': 'Phishing Redirect',
+    'DATA_EXFILTRATION': 'Data Exfiltration',
+    'SOCIAL_ENGINEERING': 'Social Engineering',
+    'SUSPICIOUS_INFRASTRUCTURE': 'Suspicious Infrastructure',
+    'UNCLASSIFIED_THREAT': 'Unclassified Threat',
+  };
+
+  Widget _buildThreatProfileCard(bool isDark) {
+    final profile = _threatProfile!;
+    final category = profile['threat_category'] as String? ?? 'UNKNOWN_THREAT';
+    final attackType = profile['attack_type'] as String? ?? 'Unknown';
+    final goal = profile['attacker_goal'] as String? ?? '';
+    final whatHappens = List<String>.from(profile['what_happens_if_opened'] ?? []);
+    final victimImpact = List<String>.from(profile['victim_impact'] ?? []);
+    final riskFactors = List<Map<String, dynamic>>.from(
+      (profile['risk_factors'] as List?)?.map((e) => Map<String, dynamic>.from(e)) ?? [],
+    );
+    final similarAttacks = profile['similar_attacks'] as String? ?? '';
+
+    final catColor = _categoryColors[category] ?? const Color(0xFF757575);
+    final catIcon = _categoryIcons[category] ?? Icons.warning_rounded;
+    final catLabel = _categoryLabels[category] ?? 'Unknown Threat';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF12151C) : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: catColor.withValues(alpha: 0.4), width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header: Category badge
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: catColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(catIcon, color: catColor, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'URL True Motive',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.grey[500],
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      catLabel,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: catColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: catColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  attackType,
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: catColor),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 16),
+
+          // Attacker's Goal
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: catColor.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: catColor.withValues(alpha: 0.15)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.gps_fixed_rounded, size: 14, color: catColor),
+                    const SizedBox(width: 6),
+                    Text(
+                      "Attacker's Goal",
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: catColor),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  goal,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: isDark ? Colors.white70 : Colors.black87,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // What Happens If Opened
+          if (whatHappens.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, size: 16, color: Colors.orange[700]),
+                const SizedBox(width: 6),
+                Text(
+                  'What Happens If You Open This Link',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : const Color(0xFF081B3A),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ...whatHappens.asMap().entries.map((entry) => Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 22, height: 22,
+                    margin: const EdgeInsets.only(right: 8, top: 1),
+                    decoration: BoxDecoration(
+                      color: catColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Center(
+                      child: Text(
+                        '${entry.key + 1}',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: catColor),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      entry.value,
+                      style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
+                    ),
+                  ),
+                ],
+              ),
+            )),
+          ],
+
+          // Victim Impact chips
+          if (victimImpact.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: victimImpact.map((impact) => Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: catColor.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: catColor.withValues(alpha: 0.2)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.error_outline_rounded, size: 12, color: catColor),
+                    const SizedBox(width: 4),
+                    Text(
+                      impact,
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: catColor),
+                    ),
+                  ],
+                ),
+              )).toList(),
+            ),
+          ],
+
+          // Risk Factors
+          if (riskFactors.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Risk Factors',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: isDark ? Colors.white : const Color(0xFF081B3A),
+              ),
+            ),
+            const SizedBox(height: 8),
+            ...riskFactors.take(5).map((rf) {
+              final severity = rf['severity'] as String? ?? 'MEDIUM';
+              final factor = rf['factor'] as String? ?? '';
+              final sevColor = severity == 'CRITICAL'
+                  ? const Color(0xFFD32F2F)
+                  : severity == 'HIGH'
+                      ? const Color(0xFFE65100)
+                      : severity == 'MEDIUM'
+                          ? const Color(0xFFF57F17)
+                          : const Color(0xFF757575);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      margin: const EdgeInsets.only(right: 8, top: 1),
+                      decoration: BoxDecoration(
+                        color: sevColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        severity,
+                        style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: sevColor),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        factor,
+                        style: TextStyle(fontSize: 11, color: Colors.grey[600], height: 1.3),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+
+          // Similar Attacks
+          if (similarAttacks.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey[50],
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.info_outline_rounded, size: 14, color: Colors.grey[500]),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Similar Known Attacks',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey[500]),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    similarAttacks,
+                    style: TextStyle(fontSize: 11, color: Colors.grey[500], height: 1.4, fontStyle: FontStyle.italic),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Embedded version for the non-streaming final report view
+  Widget _buildThreatProfileSection(Map<String, dynamic> profile, bool isDark) {
+    final category = profile['threat_category'] as String? ?? 'UNKNOWN_THREAT';
+    final goal = profile['attacker_goal'] as String? ?? '';
+    final whatHappens = List<String>.from(profile['what_happens_if_opened'] ?? []);
+    final victimImpact = List<String>.from(profile['victim_impact'] ?? []);
+
+    final catColor = _categoryColors[category] ?? const Color(0xFF757575);
+    final catIcon = _categoryIcons[category] ?? Icons.warning_rounded;
+    final catLabel = _categoryLabels[category] ?? 'Unknown Threat';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Category badge
+        Row(
+          children: [
+            Icon(catIcon, size: 18, color: catColor),
+            const SizedBox(width: 8),
+            Text(
+              'URL True Motive',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white70 : Colors.black87),
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: catColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(catLabel, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: catColor)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
+        // Goal
+        Text(
+          goal,
+          style: TextStyle(fontSize: 12, color: Colors.grey[700], height: 1.5),
+        ),
+
+        // What happens
+        if (whatHappens.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          ...whatHappens.asMap().entries.map((entry) => Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${entry.key + 1}. ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: catColor)),
+                Expanded(child: Text(entry.value, style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.3))),
+              ],
+            ),
+          )),
+        ],
+
+        // Impact chips
+        if (victimImpact.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: victimImpact.map((impact) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: catColor.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(impact, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: catColor)),
+            )).toList(),
+          ),
+        ],
+      ],
     );
   }
 
@@ -776,6 +1185,7 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
       _analysisResult = null;
       _layerResults.clear();
       _scoreData = null;
+      _threatProfile = null;
       _llmVerdict = '';
       _llmStreaming = false;
       _currentPhase = '';
@@ -842,6 +1252,12 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
             _scoreData = data;
           });
         },
+        onThreatProfile: (data) {
+          if (!mounted) return;
+          setState(() {
+            _threatProfile = data;
+          });
+        },
         onLlmToken: (token) {
           if (!mounted) return;
           setState(() {
@@ -868,6 +1284,7 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
             flags: List<String>.from(_scoreData?['flags'] ?? []),
             layerScores: Map<String, dynamic>.from(_scoreData?['layer_scores'] ?? {}),
             llmVerdict: _llmVerdict.isNotEmpty ? _llmVerdict : null,
+            threatProfile: _threatProfile,
           );
 
           // Save to history

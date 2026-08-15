@@ -113,6 +113,7 @@ class PhishingResult {
   final Map<String, dynamic> layerResults;
   final Map<String, dynamic> timings;
   final String? llmVerdict;
+  final Map<String, dynamic>? threatProfile;
 
   PhishingResult({
     required this.isSafe,
@@ -126,6 +127,7 @@ class PhishingResult {
     this.layerResults = const {},
     this.timings = const {},
     this.llmVerdict,
+    this.threatProfile,
   });
 
   factory PhishingResult.fromJson(Map<String, dynamic> json) => PhishingResult(
@@ -140,6 +142,9 @@ class PhishingResult {
     layerResults: Map<String, dynamic>.from(json['layer_results'] ?? {}),
     timings: Map<String, dynamic>.from(json['timings'] ?? {}),
     llmVerdict: json['llm_verdict'],
+    threatProfile: json['threat_profile'] != null
+        ? Map<String, dynamic>.from(json['threat_profile'])
+        : null,
   );
 }
 
@@ -154,6 +159,8 @@ typedef OnLlmTokenCallback = void Function(String token);
 typedef OnDoneCallback = void Function(String filename, Map<String, dynamic> timings);
 typedef OnErrorCallback = void Function(String message);
 typedef OnProgressCallback = void Function(double progress, String status);
+typedef OnQueueCallback = void Function(int position, int estimatedWaitSec, String message);
+typedef OnQueueTaskIdCallback = void Function(String taskId);
 
 // ─────────────────────────────────────────────────────────
 // Main API Service
@@ -212,6 +219,8 @@ class ApiService {
     OnDoneCallback? onDone,
     OnErrorCallback? onError,
     OnProgressCallback? onProgress,
+    OnQueueCallback? onQueue,
+    OnQueueTaskIdCallback? onQueueTaskId,
   }) async {
     final file = File(filePath);
     if (!await file.exists()) {
@@ -240,7 +249,7 @@ class ApiService {
         throw Exception(json['message'] ?? 'Server error ${streamedResponse.statusCode}');
       } catch (e) {
         if (e is Exception && e.toString().contains('message')) rethrow;
-        throw Exception('Server error ${streamedResponse.statusCode}: $body');
+        throw Exception('Server error: $e');
       }
     }
 
@@ -308,9 +317,27 @@ class ApiService {
                 onProgress?.call(0.60, 'Brain 3: Extracting Blueprint...');
                 break;
               case 'brain3_stream':
-                onProgress?.call(0.75, 'Brain 3: AI Generating Report...');
+                onProgress?.call(0.80, 'Brain 3: Analyzing Threat Intel...');
                 break;
             }
+            break;
+
+          case 'queue_task_id':
+            final taskId = data['task_id'] as String? ?? '';
+            onQueueTaskId?.call(taskId);
+            break;
+            
+          case 'queue':
+            final pos = data['position'] as int? ?? 0;
+            final wait = data['estimated_wait_sec'] as int? ?? 0;
+            final msg = data['message'] as String? ?? '';
+            onQueue?.call(pos, wait, msg);
+            onProgress?.call(0.30, 'Waiting in Emulator Queue (Position $pos)...');
+            break;
+            
+          case 'queue_timeout':
+            final msg = data['message'] as String? ?? 'Queue timeout';
+            onError?.call(msg);
             break;
 
           case 'brain1':
@@ -381,23 +408,50 @@ class ApiService {
   }
 
   /// Fast non-LLM scan (Static + Dynamic only). Used by Upload Section.
-  static Future<ScanResult> scanQuick(String filePath, {OnProgressCallback? onProgress}) async {
-    final file = File(filePath);
-    if (!await file.exists()) throw Exception('APK file not found: $filePath');
+  static Future<ScanResult> scanQuick(
+    String filePath, {
+    OnProgressCallback? onProgress,
+    OnQueueCallback? onQueue,
+    OnQueueTaskIdCallback? onQueueTaskId,
+  }) async {
+    final completer = Completer<ScanResult>();
+    double finalStaticScore = 0;
+    double finalDynamicScore = 0;
+    List<String> finalPermissions = [];
 
-    final request = http.MultipartRequest('POST', Uri.parse(ApiConfig.scanQuickEndpoint));
-    request.files.add(await http.MultipartFile.fromPath('file', filePath));
-    onProgress?.call(0.1, 'Uploading APK for quick scan...');
-
-    final response = await request.send().timeout(ApiConfig.scanTimeout);
-    final responseBody = await response.stream.bytesToString();
-
-    if (response.statusCode != 200) {
-      throw Exception('Scan failed: $responseBody');
+    try {
+      await scanApkStream(
+        filePath: filePath,
+        onProgress: onProgress,
+        onQueue: onQueue,
+        onQueueTaskId: onQueueTaskId,
+        onBrain1: (staticScore, permissions, timeSec) {
+          finalStaticScore = staticScore;
+          finalPermissions = permissions;
+        },
+        onBrain2: (dynamicScore, timeSec) {
+          finalDynamicScore = dynamicScore;
+        },
+        onDone: (filename, timings) {
+          completer.complete(ScanResult(
+            filename: filename,
+            staticScore: finalStaticScore,
+            dynamicScore: finalDynamicScore,
+            permissions: finalPermissions,
+            llmAnalysis: '',
+            llmPrompt: '',
+            appBlueprint: {},
+          ));
+        },
+        onError: (msg) {
+          if (!completer.isCompleted) completer.completeError(Exception(msg));
+        },
+      );
+    } catch (e) {
+      if (!completer.isCompleted) completer.completeError(e);
     }
 
-    final json = jsonDecode(responseBody);
-    return ScanResult.fromJson(json);
+    return completer.future;
   }
 
   /// AI Deep Investigation (Brain 3 only). Used by Cyber Lab.
@@ -558,6 +612,21 @@ class ApiService {
     }
   }
 
+  /// Cancels an active wait in the emulator queue.
+  static Future<bool> cancelQueueTask(String taskId) async {
+    try {
+      final response = await http.post(
+        Uri.parse(ApiConfig.queueCancelEndpoint),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'task_id': taskId}),
+      ).timeout(ApiConfig.connectTimeout);
+      
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Stream phishing analysis results layer-by-layer via SSE.
   /// Callbacks fire as each layer completes, giving real-time progress.
   static Future<void> streamPhishingAnalysis(
@@ -566,6 +635,7 @@ class ApiService {
     void Function(String phase, String message)? onPhase,
     void Function(Map<String, dynamic> layerData)? onLayerResult,
     void Function(Map<String, dynamic> scoreData)? onScore,
+    void Function(Map<String, dynamic> profileData)? onThreatProfile,
     void Function(String token)? onLlmToken,
     void Function()? onLlmDone,
     void Function(Map<String, dynamic> doneData)? onDone,
@@ -624,6 +694,9 @@ class ApiService {
               break;
             case 'score':
               onScore?.call(data);
+              break;
+            case 'threat_profile':
+              onThreatProfile?.call(data);
               break;
             case 'llm_token':
               onLlmToken?.call(data['token'] ?? '');

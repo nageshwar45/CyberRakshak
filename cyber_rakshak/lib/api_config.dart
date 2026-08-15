@@ -19,6 +19,8 @@ class ApiConfig {
   static String get labChatEndpoint => '$baseUrl/api/lab-chat';
   static String get phishingEndpoint => '$baseUrl/api/phishing-check';
   static String get phishingStreamEndpoint => '$baseUrl/api/phishing-stream';
+  static String get queueStatusEndpoint => '$baseUrl/api/queue-status';
+  static String get queueCancelEndpoint => '$baseUrl/api/queue-cancel';
   static String get healthEndpoint => '$baseUrl/api/health';
 
   // Timeouts

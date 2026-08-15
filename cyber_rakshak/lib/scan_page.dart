@@ -38,6 +38,10 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
   String? _currentApkHash;
   String? _pendingApkPath;
   int? _pendingApkSize;
+  
+  // Queue state
+  String? _queueTaskId;
+  int? _queuePosition;
 
   late AnimationController _scanSpinController;
   late AnimationController _scanPulseController;
@@ -740,6 +744,29 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
                 style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : Colors.grey[700], fontWeight: FontWeight.w500),
                 textAlign: TextAlign.center,
               ),
+              if (_queueTaskId != null) ...[
+                const SizedBox(height: 16),
+                TextButton.icon(
+                  onPressed: () async {
+                    if (_queueTaskId != null) {
+                      await ApiService.cancelQueueTask(_queueTaskId!);
+                      if (!mounted) return;
+                      setState(() {
+                        _isScanning = false;
+                        _errorMessage = 'Scan cancelled by user.';
+                        _queueTaskId = null;
+                        _queuePosition = null;
+                      });
+                    }
+                  },
+                  icon: const Icon(Icons.cancel_rounded, size: 16, color: Color(0xFFF44336)),
+                  label: const Text('Cancel Scan', style: TextStyle(color: Color(0xFFF44336), fontSize: 12)),
+                  style: TextButton.styleFrom(
+                    backgroundColor: const Color(0xFFF44336).withValues(alpha: 0.1),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  ),
+                ),
+              ],
             ]
           : [
               Container(
@@ -1032,7 +1059,18 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
             _scanProgress = progress;
             _currentStatus = status;
           });
-        }
+        },
+        onQueueTaskId: (taskId) {
+          if (!mounted) return;
+          setState(() => _queueTaskId = taskId);
+        },
+        onQueue: (pos, waitSec, msg) {
+          if (!mounted) return;
+          setState(() {
+            _queuePosition = pos;
+            _currentStatus = msg;
+          });
+        },
       );
 
       if (!mounted) return;

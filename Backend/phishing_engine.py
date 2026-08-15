@@ -26,8 +26,10 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlparse, parse_qs
-
 import requests
+
+# Import the LLM semaphore for concurrency limits
+from task_queue import llm_semaphore
 
 # ---------------------------------------------------------------------------
 # OPTIONAL heavy imports — guarded so the server still starts if missing
@@ -1168,8 +1170,8 @@ class LLMPhishingVerdict:
     for a human-readable threat intelligence report.
     """
 
-    def build_prompt(self, url, final_url, all_scores, all_flags, all_metadata):
-        """Construct the LLM prompt with all layer results."""
+    def build_prompt(self, url, final_url, all_scores, all_flags, all_metadata, threat_profile=None):
+        """Construct the LLM prompt with all layer results and threat profile."""
         # Combine flags into a readable report
         l1_flags = all_metadata.get("layer1_flags", [])
         l2_flags = all_metadata.get("layer2_flags", [])
@@ -1187,7 +1189,24 @@ class LLMPhishingVerdict:
 
         total_score = all_scores.get("total", 0)
 
-        prompt = f"""You are CyberRakshak's Phishing Intelligence Analyst. A user has submitted a URL for safety analysis. Below is the complete intelligence report from our 7-layer detection engine. Provide a clear, actionable verdict.
+        # Build threat profile section if available
+        threat_section = ""
+        if threat_profile:
+            what_happens = "\n".join(f"  {i+1}. {item}" for i, item in enumerate(threat_profile.get("what_happens_if_opened", [])))
+            impacts = ", ".join(threat_profile.get("victim_impact", []))
+            threat_section = f"""
+--- THREAT INTELLIGENCE PROFILE ---
+Threat Category: {threat_profile.get('threat_category', 'UNKNOWN')}
+Attack Type: {threat_profile.get('attack_type', 'Unknown')}
+Target Audience: {threat_profile.get('target_audience', 'Unknown')}
+Attacker's Goal: {threat_profile.get('attacker_goal', 'Unknown')}
+What Happens If Opened:
+{what_happens}
+Victim Impact: {impacts}
+Similar Attacks: {threat_profile.get('similar_attacks', 'N/A')}
+"""
+
+        prompt = f"""You are CyberRakshak's Phishing Intelligence Analyst. A user has submitted a URL for safety analysis. Below is the complete intelligence report from our 7-layer detection engine. Provide a clear, actionable threat narrative that a non-technical user can understand.
 
 === URL INTELLIGENCE REPORT ===
 Target URL: {url}
@@ -1234,19 +1253,29 @@ Flags: {'; '.join(l5_flags) if l5_flags else 'None'}
 --- Layer 6: ML Classifier ---
 ML Phishing Probability: {l6_results.get('ml_score', 'N/A')}%
 Flags: {'; '.join(l6_flags) if l6_flags else 'None'}
-
+{threat_section}
 === YOUR TASK ===
-Based on ALL the intelligence above, provide your analysis in this exact format:
+Based on ALL the intelligence above, write a threat narrative report in this exact format. Write as if you're briefing a non-technical person about what this URL is really doing:
 
 **VERDICT**: [SAFE / SUSPICIOUS / DANGEROUS]
 **CONFIDENCE**: [HIGH / MEDIUM / LOW]
 
-**Key Findings**:
-- (3-5 bullet points a non-technical user would understand)
+**Attack Scenario**:
+(2-3 sentences describing what this URL is and what the attacker set up)
 
-**What the attacker may be trying to do**: (1-2 sentences, only if SUSPICIOUS or DANGEROUS)
+**What Would Happen If You Opened This Link**:
+1. (Step-by-step, numbered list of exactly what would happen)
+2. ...
+3. ...
 
-**Recommendation**: (1-2 sentences of clear advice for the user)
+**The Attacker's True Goal**:
+(1-2 sentences explaining the real motive behind this URL)
+
+**Who Is Being Targeted**:
+(1 sentence about who this attack is designed for)
+
+**Recommendation**:
+(2-3 sentences of clear, actionable advice for the user)
 """
         return prompt
 
@@ -1427,6 +1456,264 @@ def _calculate_final_score(l1_score, l2_score, l3_score, l4_score, l5_score, l6_
     return total_score, verdict
 
 
+# ============================================================================
+# THREAT PROFILE BUILDER — "URL TRUE MOTIVE"
+# ============================================================================
+def _build_threat_profile(url, total_score, all_scores, all_flags, all_metadata,
+                          l1_meta, l2_results, l3_results, l4_results, l5_results, l6_results):
+    """
+    Build a structured Threat Intelligence Profile from all 6-layer results.
+
+    This is pure rule-based logic (no LLM) that auto-classifies the URL into
+    a threat category and generates:
+    - what_happens_if_opened: bullet points explaining the danger
+    - attacker_goal: the attacker's objective
+    - victim_impact: what the user stands to lose
+    - risk_factors: specific signals with severity ratings
+
+    Returns None if the URL is safe (score < 30).
+    """
+    if total_score < 30:
+        return None
+
+    parsed = urlparse(url)
+    hostname = parsed.hostname or ""
+    path = parsed.path or ""
+    _, domain, tld = _extract_domain_parts(hostname)
+
+    # ── Gather signals from all layers ──
+    has_malware_ext = l1_meta.get("direct_malware_download", False)
+    has_password_field = l5_results.get("has_password_field", False)
+    has_login_form = l5_results.get("has_login_form", False)
+    external_form_actions = l5_results.get("external_form_actions", [])
+    brand_impersonation = l1_meta.get("brand_impersonation")
+    is_blacklisted = l2_results.get("is_blacklisted", False)
+    is_shortener = l1_meta.get("is_shortener", False)
+    redirect_count = l5_results.get("redirect_count", 0)
+    domain_redirect = l5_results.get("domain_redirect", False)
+    has_homoglyphs = l1_meta.get("has_homoglyphs", False)
+    is_ip_address = l1_meta.get("is_ip_address", False)
+    high_risk_tld = l1_meta.get("high_risk_tld", False)
+    domain_age_days = l3_results.get("domain_age_days")
+    hidden_iframes = l5_results.get("hidden_iframes", 0)
+    js_obfuscation = l5_results.get("js_obfuscation_indicators", 0)
+    title_brand_mismatch = l5_results.get("title_brand_mismatch", False)
+    meta_refresh = l5_results.get("meta_refresh", False)
+    whois_privacy = l3_results.get("whois_privacy", False)
+    has_mx = l3_results.get("has_mx", True)
+    ssl_status = l4_results.get("ssl_status", "Unknown")
+    is_self_signed = l4_results.get("is_self_signed", False)
+    ml_score = l6_results.get("ml_score")
+    suspicious_kw_count = l1_meta.get("suspicious_keyword_count", 0)
+
+    # Detect malware file type for detailed explanation
+    malware_ext = None
+    lower_path = path.lower()
+    for ext in [".exe", ".apk", ".rar", ".zip", ".msi", ".vbs", ".bat", ".scr", ".dll", ".cmd"]:
+        if lower_path.endswith(ext):
+            malware_ext = ext
+            break
+
+    # ── Auto-classify threat category ──
+    threat_category = "UNKNOWN_THREAT"
+    attack_type = "Unclassified Threat"
+    attacker_goal = "The true motive of this URL could not be determined with certainty, but multiple risk signals were detected."
+    what_happens = []
+    victim_impact = []
+
+    # ── Priority 1: Malware Distribution ──
+    if has_malware_ext or malware_ext:
+        threat_category = "MALWARE_DISTRIBUTION"
+        ext_name = (malware_ext or ".unknown").lstrip(".")
+        ext_descriptions = {
+            "exe": ("Windows executable program", "Run a hidden program that installs malware on your Windows PC"),
+            "apk": ("Android application package", "Install a malicious app on your Android phone"),
+            "rar": ("compressed archive", "Extract and run hidden malware disguised as legitimate software"),
+            "zip": ("compressed archive", "Extract and run hidden malware disguised as legitimate software"),
+            "msi": ("Windows installer package", "Install malicious software through Windows Installer"),
+            "vbs": ("Visual Basic script", "Execute a hidden script that downloads additional malware"),
+            "bat": ("batch script file", "Execute system commands that compromise your PC"),
+            "scr": ("screensaver file (disguised executable)", "Run a disguised program that installs malware"),
+            "dll": ("system library file", "Inject malicious code into your system"),
+            "cmd": ("command script", "Execute system commands that compromise your PC"),
+        }
+        file_desc, action_desc = ext_descriptions.get(ext_name, ("suspicious file", "execute potentially harmful code"))
+        attack_type = "Drive-by Download"
+        attacker_goal = f"Trick you into downloading and running a malicious {file_desc} that could steal your data, encrypt your files for ransom, or take remote control of your device."
+        what_happens = [
+            f"A .{ext_name} file ({file_desc}) will begin downloading to your device",
+            f"If you open it, the file will {action_desc}",
+            "Your antivirus may not catch it because the malware could be packed or obfuscated",
+            "Your personal files, passwords, and banking information are at immediate risk",
+        ]
+        victim_impact = ["Malware infection", "Data theft", "Ransomware encryption", "Device compromise", "Identity theft"]
+
+    # ── Priority 2: Credential Harvesting ──
+    elif (has_password_field or has_login_form) and (brand_impersonation or title_brand_mismatch):
+        threat_category = "CREDENTIAL_HARVESTING"
+        target_brand = brand_impersonation or "a well-known service"
+        attack_type = "Fake Login Page"
+        attacker_goal = f"Steal your {target_brand} login credentials by presenting a fake login page that looks identical to the real one."
+        what_happens = [
+            f"You'll see a fake login page that looks like {target_brand}'s real website",
+            "If you enter your username and password, they are sent directly to the attacker",
+            "The attacker can then access your real account, change your password, and lock you out",
+            "They may also use your account to scam your contacts",
+        ]
+        victim_impact = ["Account takeover", "Password theft", "Identity fraud", "Financial loss"]
+
+    # ── Priority 3: Financial Fraud ──
+    elif brand_impersonation and any(b in str(brand_impersonation).lower() for b in ["bank", "pay", "chase", "hdfc", "icici", "sbi", "axis", "paytm", "phonepe", "gpay"]):
+        threat_category = "FINANCIAL_FRAUD"
+        attack_type = "Banking/Payment Fraud"
+        attacker_goal = f"Steal your banking credentials or payment information by impersonating {brand_impersonation}."
+        what_happens = [
+            f"You'll see a fake website designed to look like {brand_impersonation}",
+            "You'll be asked to enter your card number, CVV, OTP, or bank login details",
+            "The attacker captures this information in real-time",
+            "They can immediately make unauthorized transactions from your account",
+        ]
+        victim_impact = ["Direct financial loss", "Bank account compromise", "Credit card fraud", "Unauthorized transactions"]
+
+    # ── Priority 4: Phishing Redirect ──
+    elif (is_shortener or redirect_count >= 3 or domain_redirect) and total_score >= 40:
+        threat_category = "PHISHING_REDIRECT"
+        attack_type = "Multi-Hop Redirect Chain"
+        attacker_goal = "Hide the true destination by bouncing you through multiple redirects before landing on a malicious page."
+        what_happens = [
+            "This URL will redirect you through multiple intermediate sites",
+            f"After {max(redirect_count, 2)}+ redirects, you'll land on a completely different domain",
+            "The final destination is likely a phishing page, scam site, or malware host",
+            "The redirect chain makes it impossible to know where you'll end up",
+        ]
+        victim_impact = ["Exposure to phishing", "Malware download", "Data collection by trackers"]
+
+    # ── Priority 5: Data Exfiltration ──
+    elif (hidden_iframes > 0 or js_obfuscation > 0) and external_form_actions:
+        threat_category = "DATA_EXFILTRATION"
+        attack_type = "Hidden Data Harvester"
+        ext_domains = ", ".join(external_form_actions[:3])
+        attacker_goal = f"Secretly collect your data through hidden page elements and send it to external servers ({ext_domains})."
+        what_happens = [
+            "The page looks normal on the surface, but contains hidden tracking code",
+            f"Any data you enter is silently sent to external servers: {ext_domains}",
+            "Hidden iframes may load additional malicious content in the background",
+            "Obfuscated JavaScript is actively trying to avoid security detection",
+        ]
+        victim_impact = ["Personal data theft", "Browser fingerprinting", "Tracking", "Form data exfiltration"]
+
+    # ── Priority 6: Social Engineering ──
+    elif suspicious_kw_count >= 3 and (domain_age_days is not None and domain_age_days < 30):
+        threat_category = "SOCIAL_ENGINEERING"
+        attack_type = "Urgency Scam"
+        attacker_goal = "Create a sense of urgency or fear to trick you into taking immediate action without thinking."
+        what_happens = [
+            "You'll see a page with urgent warnings or exciting offers designed to manipulate you",
+            "You'll be pressured to enter personal information, click a link, or call a phone number",
+            "The page was created very recently (less than 30 days ago) specifically for this scam",
+            "Any information you provide will be used for fraud",
+        ]
+        victim_impact = ["Personal information disclosure", "Financial scam", "Phone/tech support scam"]
+
+    # ── Priority 7: Suspicious Infrastructure ──
+    elif total_score >= 40 and (domain_age_days is not None and domain_age_days < 30) and high_risk_tld:
+        threat_category = "SUSPICIOUS_INFRASTRUCTURE"
+        attack_type = "Newly Registered Threat Domain"
+        attacker_goal = "This domain was recently registered using high-risk infrastructure, commonly associated with phishing and malware campaigns."
+        what_happens = [
+            f"This domain (.{tld}) was registered only {domain_age_days or 'a few'} days ago",
+            "Brand-new domains with high-risk TLDs are heavily used in phishing campaigns",
+            "The site may attempt to steal your data, install malware, or redirect you to scam pages",
+            "Legitimate businesses rarely use these types of domains",
+        ]
+        victim_impact = ["Phishing exposure", "Potential malware", "Data theft risk"]
+
+    # ── Fallback for high-score but unclassified ──
+    elif total_score >= 60:
+        threat_category = "UNCLASSIFIED_THREAT"
+        attack_type = "Multi-Signal Threat"
+        attacker_goal = "Multiple security signals indicate this URL is dangerous, though the exact attack method could not be determined."
+        what_happens = [
+            "Multiple layers of our security analysis detected danger signals",
+            "Opening this URL could expose you to phishing, malware, or scam content",
+            "The combination of risk factors strongly suggests malicious intent",
+        ]
+        victim_impact = ["Potential data theft", "Potential malware infection", "Unknown threat exposure"]
+
+    # ── Build risk factors from actual flags ──
+    risk_factors = []
+    severity_map = {
+        "malware": "CRITICAL",
+        "THREAT DETECTED": "CRITICAL",
+        "blacklist": "CRITICAL",
+        "brand impersonation": "HIGH",
+        "homoglyph": "HIGH",
+        "password": "HIGH",
+        "external domain": "HIGH",
+        "ML Classifier": "HIGH",
+        "High-risk TLD": "MEDIUM",
+        "new domain": "MEDIUM",
+        "redirect": "MEDIUM",
+        "obfuscation": "MEDIUM",
+        "hidden iframe": "MEDIUM",
+        "entropy": "LOW",
+        "hyphens": "LOW",
+        "path depth": "LOW",
+    }
+    for flag in all_flags:
+        severity = "MEDIUM"  # default
+        for keyword, sev in severity_map.items():
+            if keyword.lower() in flag.lower():
+                severity = sev
+                break
+        risk_factors.append({"factor": flag, "severity": severity})
+
+    # Sort: CRITICAL first, then HIGH, MEDIUM, LOW
+    severity_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+    risk_factors.sort(key=lambda x: severity_order.get(x["severity"], 4))
+
+    return {
+        "threat_category": threat_category,
+        "attack_type": attack_type,
+        "target_audience": _infer_target_audience(threat_category, brand_impersonation),
+        "what_happens_if_opened": what_happens,
+        "attacker_goal": attacker_goal,
+        "victim_impact": victim_impact,
+        "risk_factors": risk_factors[:8],  # Top 8 factors
+        "similar_attacks": _get_similar_attack_description(threat_category),
+    }
+
+
+def _infer_target_audience(category, brand):
+    """Infer who the attacker is targeting based on threat category."""
+    audience_map = {
+        "MALWARE_DISTRIBUTION": "General users searching for free software or downloads",
+        "CREDENTIAL_HARVESTING": f"Users who have {brand or 'popular service'} accounts",
+        "FINANCIAL_FRAUD": f"Customers of {brand or 'banking/payment services'}",
+        "PHISHING_REDIRECT": "Social media users who click shortened links",
+        "DATA_EXFILTRATION": "Users who interact with web forms and online services",
+        "SOCIAL_ENGINEERING": "Users susceptible to urgency, fear, or excitement tactics",
+        "SUSPICIOUS_INFRASTRUCTURE": "General internet users",
+        "UNCLASSIFIED_THREAT": "General internet users",
+    }
+    return audience_map.get(category, "General internet users")
+
+
+def _get_similar_attack_description(category):
+    """Get a description of similar known attack patterns."""
+    patterns = {
+        "MALWARE_DISTRIBUTION": "This pattern matches known malware distribution campaigns using cheap TLDs and direct file download links. Similar campaigns have been used to distribute ransomware, info-stealers, and remote access trojans.",
+        "CREDENTIAL_HARVESTING": "This is a classic credential phishing attack. The attacker has cloned a legitimate website's login page to harvest usernames and passwords. This is the most common type of phishing attack worldwide.",
+        "FINANCIAL_FRAUD": "This attack mimics a banking or payment platform to steal financial credentials. Similar campaigns have resulted in direct monetary theft from victims' accounts.",
+        "PHISHING_REDIRECT": "URL shorteners and redirect chains are commonly used to evade security filters and hide the true malicious destination. This technique is frequently seen in SMS phishing (smishing) campaigns.",
+        "DATA_EXFILTRATION": "Hidden iframes and obfuscated scripts are hallmarks of sophisticated data-harvesting operations that silently collect user information while displaying seemingly legitimate content.",
+        "SOCIAL_ENGINEERING": "Urgency-based scam pages typically impersonate tech support, government agencies, or delivery services. They pressure victims into acting quickly before thinking critically.",
+        "SUSPICIOUS_INFRASTRUCTURE": "Newly registered domains on high-risk TLDs are the infrastructure backbone of phishing-as-a-service operations. These domains are often used for days or weeks before being abandoned.",
+        "UNCLASSIFIED_THREAT": "While the exact attack vector couldn't be classified, the combination of risk signals is consistent with malicious activity.",
+    }
+    return patterns.get(category, "")
+
+
 def run_phishing_analysis(url, include_llm=False):
     """
     Main orchestrator: runs all 7 layers and returns a comprehensive result.
@@ -1566,14 +1853,30 @@ def run_phishing_analysis(url, include_llm=False):
     else:
         blacklist_str = "Not Found"
 
-    # === LAYER 7: LLM Verdict (optional) ===
+    # === BUILD THREAT PROFILE ("URL True Motive") ===
+    threat_profile = _build_threat_profile(
+        url, total_score, all_scores, all_flags, all_metadata,
+        l1_meta, l2_results, l3_results, l4_results, l5_results, l6_results
+    )
+    if threat_profile:
+        print(f"[Phishing Engine] Threat Profile: {threat_profile['threat_category']} — {threat_profile['attack_type']}")
+
+    # === LAYER 7: LLM Verdict (optional, SEMAPHORE-PROTECTED) ===
     llm_verdict_text = None
     llm_prompt = None
     if include_llm:
         t7 = time.time()
         final_url = l5_results.get("final_url", url)
-        llm_prompt = _llm_verdict.build_prompt(url, final_url, all_scores, all_flags, all_metadata)
-        llm_verdict_text = _llm_verdict.get_verdict_sync(llm_prompt)
+        llm_prompt = _llm_verdict.build_prompt(url, final_url, all_scores, all_flags, all_metadata, threat_profile)
+        
+        if llm_semaphore.acquire(timeout=120):
+            try:
+                llm_verdict_text = _llm_verdict.get_verdict_sync(llm_prompt)
+            finally:
+                llm_semaphore.release()
+        else:
+            llm_verdict_text = "[LLM busy with another request. Try again later.]"
+            
         timings["layer7_sec"] = round(time.time() - t7, 3)
         print(f"[Phishing Engine] Layer 7 (LLM Verdict): time={timings['layer7_sec']}s")
 
@@ -1602,6 +1905,7 @@ def run_phishing_analysis(url, include_llm=False):
             "layer5_page_content": l5_results,
             "layer6_ml_classifier": l6_results,
         },
+        "threat_profile": threat_profile,
         "llm_verdict": llm_verdict_text,
         "llm_prompt": llm_prompt,
         "timings": timings,
@@ -1771,14 +2075,29 @@ def run_phishing_analysis_streaming(url, include_llm=True):
         "layer_scores": all_scores,
     })
 
-    # === LAYER 7: LLM Verdict (streaming) ===
+    # === BUILD THREAT PROFILE ("URL True Motive") ===
+    threat_profile = _build_threat_profile(
+        url, total_score, all_scores, all_flags, all_metadata,
+        l1_meta, l2_results, l3_results, l4_results, l5_results, l6_results
+    )
+    if threat_profile:
+        yield ("threat_profile", threat_profile)
+
+    # === LAYER 7: LLM Verdict (streaming, SEMAPHORE-PROTECTED) ===
     if include_llm:
         yield ("phase", {"phase": "layer7", "message": "Layer 7: Generating AI threat intelligence report..."})
         final_url = l5_results.get("final_url", url)
-        llm_prompt = _llm_verdict.build_prompt(url, final_url, all_scores, all_flags, all_metadata)
+        llm_prompt = _llm_verdict.build_prompt(url, final_url, all_scores, all_flags, all_metadata, threat_profile)
 
-        for token in _llm_verdict.stream_verdict(llm_prompt):
-            yield ("llm_token", {"token": token})
+        if llm_semaphore.acquire(timeout=120):
+            try:
+                for token in _llm_verdict.stream_verdict(llm_prompt):
+                    yield ("llm_token", {"token": token})
+            finally:
+                llm_semaphore.release()
+        else:
+            yield ("llm_token", {"token": "[LLM busy with another request. Try again later.]"})
+            
         yield ("llm_done", {})
 
     # Final done event
