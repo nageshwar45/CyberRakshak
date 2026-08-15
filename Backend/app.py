@@ -179,13 +179,16 @@ def _sse_event(event_type, data):
 def scan_apk_stream():
     # 1. Validation Checks
     if "file" not in request.files:
+        print(f"[Debug] /api/scan-stream 400 Error: 'file' not in request.files. Available keys: {list(request.files.keys())}")
         return jsonify({"status": "error", "message": "No file uploaded"}), 400
 
     file = request.files["file"]
     if file.filename == "":
+        print(f"[Debug] /api/scan-stream 400 Error: empty filename.")
         return jsonify({"status": "error", "message": "No file selected"}), 400
 
     if not file.filename.lower().endswith(".apk"):
+        print(f"[Debug] /api/scan-stream 400 Error: not an apk. Got: '{file.filename}'")
         return jsonify({"status": "error", "message": "Only APK files are allowed"}), 400
 
     # 2. Save the APK safely with a unique ID to prevent concurrent overwrite
@@ -667,9 +670,11 @@ lab_sessions = {}
 @app.route('/api/lab-analyze', methods=['POST'])
 def lab_analyze_stream():
     if 'file' not in request.files:
+        print(f"[Debug] /api/lab-analyze 400 Error: 'file' not in request.files. Available keys: {list(request.files.keys())}")
         return jsonify({'status': 'error', 'message': 'No file uploaded'}), 400
     file = request.files['file']
     if file.filename == '' or not file.filename.lower().endswith('.apk'):
+        print(f"[Debug] /api/lab-analyze 400 Error: Invalid filename. Got: '{file.filename}'")
         return jsonify({'status': 'error', 'message': 'Invalid APK file'}), 400
 
     unique_id = str(uuid.uuid4())[:8]
