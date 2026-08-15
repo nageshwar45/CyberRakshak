@@ -463,6 +463,8 @@ class ApiService {
     OnPhaseCallback? onPhase,
     OnBrain3ContextCallback? onBlueprint,
     OnLlmTokenCallback? onLlmToken,
+    OnQueueCallback? onQueue,
+    OnQueueTaskIdCallback? onQueueTaskId,
     void Function(String sessionId, String filename)? onDone,
     OnErrorCallback? onError,
   }) async {
@@ -505,6 +507,12 @@ class ApiService {
         switch (eventType) {
           case 'phase':
             onPhase?.call(data['phase'] ?? '', data['message'] ?? '');
+            break;
+          case 'queue':
+            onQueue?.call(data['position'] ?? 0);
+            break;
+          case 'queue_task_id':
+            onQueueTaskId?.call(data['task_id'] ?? '');
             break;
           case 'brain3_context':
             onBlueprint?.call(

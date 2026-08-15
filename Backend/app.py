@@ -24,7 +24,7 @@ from llm_engine import run_llm_analysis, prepare_llm_context, stream_ollama_toke
 from phishing_engine import run_phishing_analysis, run_phishing_analysis_streaming
 
 # Import Task Queue System (Multi-User Support)
-from task_queue import emulator_queue, llm_semaphore
+from task_queue import emulator_queue, llm_queue
 
 app = Flask(__name__)
 # Allow all origins (CORS) for Flutter mobile app connectivity
@@ -277,14 +277,27 @@ def scan_apk_stream():
                 yield _sse_event("phase", {"phase": "brain3_stream", "message": "Brain 3: Generating LLM threat analysis..."})
                 t3 = time.time()
 
-                if llm_semaphore.acquire(timeout=300):
+                task_id = llm_queue.enqueue(f"Brain 3 LLM {filename}")
+                
+                llm_queue_acquired = False
+                for result in llm_queue.wait_for_turn_stream(task_id, timeout=300):
+                    if result is True:
+                        llm_queue_acquired = True
+                        break
+                    elif result is False:
+                        break
+                    else:
+                        yield _sse_event("queue", {"position": result})
+                        yield _sse_event("queue_task_id", {"task_id": task_id})
+
+                if llm_queue_acquired:
                     try:
                         for token in stream_ollama_tokens(prompt):
                             yield _sse_event("llm_token", {"token": token})
                     finally:
-                        llm_semaphore.release()
+                        llm_queue.release(task_id)
                 else:
-                    yield _sse_event("llm_token", {"token": "[LLM is busy with another request. Please try again shortly.]"})
+                    yield _sse_event("llm_token", {"token": "[LLM is busy with another request or cancelled. Please try again shortly.]"})
 
                 time_llm = time.time() - t3
                 yield _sse_event("brain3_done", {"time_sec": round(time_llm, 2)})
@@ -511,13 +524,14 @@ def scan_apk():
 
         # 5. Brain 3: Execute LLM Threat Intelligence (SEMAPHORE-PROTECTED)
         t4 = time.time()
-        if llm_semaphore.acquire(timeout=300):
+        task_id = llm_queue.enqueue(f"Legacy LLM {filename}")
+        if llm_queue.wait_for_turn(task_id, timeout=300):
             try:
                 llm_res = run_llm_analysis(filepath, static_score=static_score, dynamic_score=dynamic_score)
             finally:
-                llm_semaphore.release()
+                llm_queue.release(task_id)
         else:
-            llm_res = {"summary": "[LLM busy, please retry]", "prompt": "", "app_blueprint": {}}
+            llm_res = {"summary": "[LLM busy or cancelled, please retry]", "prompt": "", "app_blueprint": {}}
         t5 = time.time()
         time_llm = t5 - t4
         
@@ -684,15 +698,28 @@ def lab_analyze_stream():
             if prompt and not extract_error:
                 yield _sse_event('phase', {'phase': 'brain3_stream', 'message': 'Generating LLM analysis...'})
                 full_response = ''
-                if llm_semaphore.acquire(timeout=300):
+                task_id = llm_queue.enqueue(f"Lab LLM {filename}")
+                
+                llm_queue_acquired = False
+                for result in llm_queue.wait_for_turn_stream(task_id, timeout=300):
+                    if result is True:
+                        llm_queue_acquired = True
+                        break
+                    elif result is False:
+                        break
+                    else:
+                        yield _sse_event("queue", {"position": result})
+                        yield _sse_event("queue_task_id", {"task_id": task_id})
+
+                if llm_queue_acquired:
                     try:
                         for token in stream_ollama_tokens(prompt):
                             full_response += token
                             yield _sse_event('llm_token', {'token': token})
                     finally:
-                        llm_semaphore.release()
+                        llm_queue.release(task_id)
                 else:
-                    full_response = '[LLM is busy with another request. Please try again shortly.]'
+                    full_response = '[LLM is busy with another request or cancelled. Please try again shortly.]'
                     yield _sse_event('llm_token', {'token': full_response})
                 
                 # Save the assistant response to memory
@@ -737,13 +764,14 @@ def lab_chat():
     def generate():
         try:
             full_response = ''
-            if llm_semaphore.acquire(timeout=300):
+            task_id = llm_queue.enqueue(f"Lab Chat {session_id}")
+            if llm_queue.wait_for_turn(task_id, timeout=300):
                 try:
                     for token in stream_ollama_chat(messages):
                         full_response += token
                         yield _sse_event('chat_token', {'token': token})
                 finally:
-                    llm_semaphore.release()
+                    llm_queue.release(task_id)
             else:
                 full_response = '[LLM is busy with another request. Please try again shortly.]'
                 yield _sse_event('chat_token', {'token': full_response})
@@ -765,7 +793,7 @@ def lab_chat():
 def queue_status():
     return jsonify({
         "emulator": emulator_queue.get_queue_status(),
-        "llm": llm_semaphore.get_load(),
+        "llm": llm_queue.get_queue_status(),
     }), 200
 
 

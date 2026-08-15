@@ -29,7 +29,7 @@ from urllib.parse import urlparse, parse_qs
 import requests
 
 # Import the LLM semaphore for concurrency limits
-from task_queue import llm_semaphore
+from task_queue import llm_queue
 
 # ---------------------------------------------------------------------------
 # OPTIONAL heavy imports — guarded so the server still starts if missing
@@ -1869,11 +1869,12 @@ def run_phishing_analysis(url, include_llm=False):
         final_url = l5_results.get("final_url", url)
         llm_prompt = _llm_verdict.build_prompt(url, final_url, all_scores, all_flags, all_metadata, threat_profile)
         
-        if llm_semaphore.acquire(timeout=120):
+        task_id = llm_queue.enqueue("Phishing LLM")
+        if llm_queue.wait_for_turn(task_id, timeout=120):
             try:
                 llm_verdict_text = _llm_verdict.get_verdict_sync(llm_prompt)
             finally:
-                llm_semaphore.release()
+                llm_queue.release(task_id)
         else:
             llm_verdict_text = "[LLM busy with another request. Try again later.]"
             
@@ -2083,18 +2084,19 @@ def run_phishing_analysis_streaming(url, include_llm=True):
     if threat_profile:
         yield ("threat_profile", threat_profile)
 
-    # === LAYER 7: LLM Verdict (streaming, SEMAPHORE-PROTECTED) ===
+    # === LAYER 7: LLM Verdict (streaming, QUEUE-PROTECTED) ===
     if include_llm:
         yield ("phase", {"phase": "layer7", "message": "Layer 7: Generating AI threat intelligence report..."})
         final_url = l5_results.get("final_url", url)
         llm_prompt = _llm_verdict.build_prompt(url, final_url, all_scores, all_flags, all_metadata, threat_profile)
 
-        if llm_semaphore.acquire(timeout=120):
+        task_id = llm_queue.enqueue("Phishing LLM")
+        if llm_queue.wait_for_turn(task_id, timeout=120):
             try:
                 for token in _llm_verdict.stream_verdict(llm_prompt):
                     yield ("llm_token", {"token": token})
             finally:
-                llm_semaphore.release()
+                llm_queue.release(task_id)
         else:
             yield ("llm_token", {"token": "[LLM busy with another request. Try again later.]"})
             

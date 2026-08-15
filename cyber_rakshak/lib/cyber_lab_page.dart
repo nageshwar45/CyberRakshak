@@ -10,6 +10,7 @@ import 'entrance_fader.dart';
 import 'utils.dart';
 import 'hash_service.dart';
 import 'scan_history_service.dart';
+import 'widgets/queue_wait_widget.dart';
 
 class _ChatMessage {
   final bool isUser;
@@ -60,6 +61,8 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
   late Animation<double> _shimmerAnim;
 
   int _currentStep = 0;
+  String? _queueTaskId;
+  int? _queuePosition;
 
   static const _chips = [
     'Is it safe to install?',
@@ -198,6 +201,8 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
       _messages.clear();
       _streamingBotMessage = '';
       _currentStep = 0;
+      _queueTaskId = null;
+      _queuePosition = null;
     });
     _advanceStep();
 
@@ -213,6 +218,14 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
             _currentStep = _steps.length - 1;
           }
         });
+      },
+      onQueue: (pos, waitSec, msg) {
+        if (!mounted) return;
+        setState(() => _queuePosition = pos);
+      },
+      onQueueTaskId: (id) {
+        if (!mounted) return;
+        setState(() => _queueTaskId = id);
       },
       onBlueprint: (blueprint, llmPrompt, score, error) {
         if (!mounted) return;
@@ -400,7 +413,25 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
                   const SizedBox(height: 30),
                 ],
               ],
-              if (_phase == _LabPhase.uploading || _phase == _LabPhase.blueprint) ...[_buildNeuralWaitCard(isDark), const SizedBox(height: 24)],
+              if (_phase == _LabPhase.uploading || _phase == _LabPhase.blueprint) ...[
+                if (_queueTaskId != null && _queuePosition != null && _queuePosition! > 0)
+                  QueueWaitWidget(
+                    position: _queuePosition!,
+                    onCancel: () async {
+                      await ApiService.cancelQueueTask(_queueTaskId!);
+                      if (!mounted) return;
+                      setState(() {
+                        _phase = _LabPhase.error;
+                        _errorMessage = 'Scan cancelled by user.';
+                        _queueTaskId = null;
+                        _queuePosition = null;
+                      });
+                    },
+                  )
+                else
+                  _buildNeuralWaitCard(isDark),
+                const SizedBox(height: 24),
+              ],
               if (_blueprint.isNotEmpty) ...[_buildBlueprintDashboard(isDark), const SizedBox(height: 20)],
               if (_llmReport.isNotEmpty || _phase == _LabPhase.streaming) ...[_buildLlmReportCard(isDark), const SizedBox(height: 20)],
               if (_phase == _LabPhase.error) ...[_buildErrorCard(isDark), const SizedBox(height: 20)],

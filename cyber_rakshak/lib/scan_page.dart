@@ -12,6 +12,7 @@ import 'entrance_fader.dart';
 import 'api_service.dart';
 import 'scan_history_service.dart';
 import 'hash_service.dart';
+import 'widgets/queue_wait_widget.dart';
 
 class ScanPage extends StatefulWidget {
   final String? initialApkPath;
@@ -645,7 +646,23 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
       ),
       child: Column(
         children: _isScanning 
-          ? [
+          ? (_queueTaskId != null && _queuePosition != null && _queuePosition! > 0)
+            ? [
+                QueueWaitWidget(
+                  position: _queuePosition!,
+                  onCancel: () async {
+                    await ApiService.cancelQueueTask(_queueTaskId!);
+                    if (!mounted) return;
+                    setState(() {
+                      _isScanning = false;
+                      _errorMessage = 'Scan cancelled by user.';
+                      _queueTaskId = null;
+                      _queuePosition = null;
+                    });
+                  },
+                ),
+              ]
+            : [
               AnimatedBuilder(
                 animation: Listenable.merge([_scanSpinController, _scanPulseController]),
                 builder: (context, child) {
@@ -744,29 +761,6 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
                 style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : Colors.grey[700], fontWeight: FontWeight.w500),
                 textAlign: TextAlign.center,
               ),
-              if (_queueTaskId != null) ...[
-                const SizedBox(height: 16),
-                TextButton.icon(
-                  onPressed: () async {
-                    if (_queueTaskId != null) {
-                      await ApiService.cancelQueueTask(_queueTaskId!);
-                      if (!mounted) return;
-                      setState(() {
-                        _isScanning = false;
-                        _errorMessage = 'Scan cancelled by user.';
-                        _queueTaskId = null;
-                        _queuePosition = null;
-                      });
-                    }
-                  },
-                  icon: const Icon(Icons.cancel_rounded, size: 16, color: Color(0xFFF44336)),
-                  label: const Text('Cancel Scan', style: TextStyle(color: Color(0xFFF44336), fontSize: 12)),
-                  style: TextButton.styleFrom(
-                    backgroundColor: const Color(0xFFF44336).withValues(alpha: 0.1),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  ),
-                ),
-              ],
             ]
           : [
               Container(
@@ -1051,8 +1045,9 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
     });
 
     try {
-      final result = await ApiService.scanQuick(
-        filePath,
+      final result = await ApiService.scanApkStream(
+        filePath: filePath,
+        endpoint: ApiConfig.scanQuickStreamEndpoint,
         onProgress: (progress, status) {
           if (!mounted) return;
           setState(() {
