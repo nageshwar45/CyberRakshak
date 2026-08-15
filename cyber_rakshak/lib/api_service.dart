@@ -509,7 +509,10 @@ class ApiService {
             onPhase?.call(data['phase'] ?? '', data['message'] ?? '');
             break;
           case 'queue':
-            onQueue?.call(data['position'] ?? 0);
+            final pos = data['position'] as int? ?? 0;
+            final wait = data['estimated_wait_sec'] as int? ?? 0;
+            final msg = data['message'] as String? ?? '';
+            onQueue?.call(pos, wait, msg);
             break;
           case 'queue_task_id':
             onQueueTaskId?.call(data['task_id'] ?? '');

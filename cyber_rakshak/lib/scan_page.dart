@@ -9,6 +9,7 @@ import 'utils.dart';
 import 'localization.dart';
 import 'animated_button.dart';
 import 'entrance_fader.dart';
+import 'api_config.dart';
 import 'api_service.dart';
 import 'scan_history_service.dart';
 import 'hash_service.dart';
