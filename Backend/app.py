@@ -223,7 +223,7 @@ def scan_apk_stream():
             # Wait for our turn (with queue position updates)
             t1 = time.time()
             got_turn = False
-            for event in emulator_queue.wait_for_turn_stream(task_id, timeout=600):
+            for event in emulator_queue.wait_for_turn_stream(task_id, timeout=1800):
                 if event is True:
                     got_turn = True
                     break
@@ -285,14 +285,18 @@ def scan_apk_stream():
                 task_id = llm_queue.enqueue(f"Brain 3 LLM {filename}")
                 
                 llm_queue_acquired = False
-                for result in llm_queue.wait_for_turn_stream(task_id, timeout=300):
+                for result in llm_queue.wait_for_turn_stream(task_id, timeout=1800):
                     if result is True:
                         llm_queue_acquired = True
                         break
                     elif result is False:
                         break
                     else:
-                        yield _sse_event("queue", {"position": result})
+                        yield _sse_event("queue", {
+                            "position": result,
+                            "estimated_wait_sec": result * 120,
+                            "message": f"You are #{result} in queue. Estimated wait: ~{result * 120 // 60} min"
+                        })
                         yield _sse_event("queue_task_id", {"task_id": task_id})
 
                 if llm_queue_acquired:
@@ -400,7 +404,7 @@ def scan_quick_stream():
 
             t1 = time.time()
             got_turn = False
-            for event in emulator_queue.wait_for_turn_stream(task_id, timeout=600):
+            for event in emulator_queue.wait_for_turn_stream(task_id, timeout=1800):
                 if event is True:
                     got_turn = True
                     break
@@ -714,14 +718,18 @@ def lab_analyze_stream():
                 task_id = llm_queue.enqueue(f"Lab LLM {filename}")
                 
                 llm_queue_acquired = False
-                for result in llm_queue.wait_for_turn_stream(task_id, timeout=300):
+                for result in llm_queue.wait_for_turn_stream(task_id, timeout=1800):
                     if result is True:
                         llm_queue_acquired = True
                         break
                     elif result is False:
                         break
                     else:
-                        yield _sse_event("queue", {"position": result})
+                        yield _sse_event("queue", {
+                            "position": result,
+                            "estimated_wait_sec": result * 120,
+                            "message": f"You are #{result} in queue. Estimated wait: ~{result * 120 // 60} min"
+                        })
                         yield _sse_event("queue_task_id", {"task_id": task_id})
 
                 if llm_queue_acquired:
