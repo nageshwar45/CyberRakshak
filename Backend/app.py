@@ -226,6 +226,7 @@ def scan_apk_stream():
             for event in emulator_queue.wait_for_turn_stream(task_id, timeout=1800):
                 if event is True:
                     got_turn = True
+                    yield _sse_event("queue", {"position": 0, "estimated_wait_sec": 0, "message": "Acquired sandbox!"})
                     break
                 elif event is False:
                     got_turn = False
@@ -288,6 +289,7 @@ def scan_apk_stream():
                 for result in llm_queue.wait_for_turn_stream(task_id, timeout=1800):
                     if result is True:
                         llm_queue_acquired = True
+                        yield _sse_event("queue", {"position": 0, "estimated_wait_sec": 0, "message": "LLM acquired!"})
                         break
                     elif result is False:
                         break
@@ -407,6 +409,7 @@ def scan_quick_stream():
             for event in emulator_queue.wait_for_turn_stream(task_id, timeout=1800):
                 if event is True:
                     got_turn = True
+                    yield _sse_event("queue", {"position": 0, "estimated_wait_sec": 0, "message": "Sandbox acquired!"})
                     break
                 elif event is False:
                     got_turn = False
@@ -721,6 +724,7 @@ def lab_analyze_stream():
                 for result in llm_queue.wait_for_turn_stream(task_id, timeout=1800):
                     if result is True:
                         llm_queue_acquired = True
+                        yield _sse_event("queue", {"position": 0, "estimated_wait_sec": 0, "message": "LLM acquired!"})
                         break
                     elif result is False:
                         break

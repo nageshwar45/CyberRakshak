@@ -103,7 +103,7 @@ class ResourceQueue:
                     return
             
             position = self.get_position(task_id)
-            if position > 0:
+            if position >= 0:
                 yield position
 
             time.sleep(poll_interval)

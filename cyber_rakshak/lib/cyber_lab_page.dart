@@ -211,9 +211,9 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
       onPhase: (phase, message) {
         if (!mounted) return;
         setState(() {
-          if (phase == 'brain3_extraction') {
+          if (phase == 'brain3_extract') {
             _phase = _LabPhase.blueprint;
-          } else if (phase == 'llm_streaming') {
+          } else if (phase == 'brain3_stream') {
             _phase = _LabPhase.streaming;
             _currentStep = _steps.length - 1;
           }
