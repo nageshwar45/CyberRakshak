@@ -651,6 +651,7 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
             ? [
                 QueueWaitWidget(
                   position: _queuePosition!,
+                  estimatedWaitSeconds: _queuePosition! * 90,
                   onCancel: () async {
                     await ApiService.cancelQueueTask(_queueTaskId!);
                     if (!mounted) return;
@@ -1043,6 +1044,8 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
       _scanResult = null;
       _errorMessage = null;
       _showVaultCard = false;
+      _queueTaskId = null;
+      _queuePosition = null;
     });
 
     try {

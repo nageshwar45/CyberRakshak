@@ -27,6 +27,7 @@ class ResourceQueue:
         
         self._total_processed = 0
         self._total_wait_sec = 0.0
+        self._total_processing_sec = 0.0
 
     def enqueue(self, task_name: str = "unknown") -> str:
         task_id = str(uuid.uuid4())[:8]
@@ -103,7 +104,7 @@ class ResourceQueue:
                     return
             
             position = self.get_position(task_id)
-            if position >= 0:
+            if position > 0:
                 yield position
 
             time.sleep(poll_interval)
@@ -119,6 +120,8 @@ class ResourceQueue:
                 if task_info.get("started_at"):
                     wait_time = task_info["started_at"] - task_info["enqueued_at"]
                     self._total_wait_sec += wait_time
+                    processing_time = time.time() - task_info["started_at"]
+                    self._total_processing_sec += processing_time
                 self._total_processed += 1
                 del self._queue[task_id]
             if self._current_task_id == task_id:
@@ -130,6 +133,12 @@ class ResourceQueue:
             pass
 
         print(f"[{self.name} Queue] Task {task_id} released. Queue size: {len(self._queue)}")
+
+    def get_avg_processing_time(self) -> float:
+        """Returns the average time a task holds the resource (for wait estimation)."""
+        if self._total_processed > 0:
+            return self._total_processing_sec / self._total_processed
+        return float(self.avg_analysis_time)
 
     def cancel(self, task_id: str) -> bool:
         with self._lock:

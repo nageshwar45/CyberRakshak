@@ -232,10 +232,11 @@ def scan_apk_stream():
                     got_turn = False
                     break
                 elif isinstance(event, int):
+                    est_wait = int(event * emulator_queue.get_avg_processing_time())
                     yield _sse_event("queue", {
                         "position": event,
-                        "estimated_wait_sec": event * 90,
-                        "message": f"You are #{event} in queue. Estimated wait: ~{event * 90 // 60} min"
+                        "estimated_wait_sec": est_wait,
+                        "message": f"You are #{event} in sandbox queue. Estimated wait: ~{est_wait} sec"
                     })
 
             if not got_turn:
@@ -280,10 +281,10 @@ def scan_apk_stream():
 
             # === Brain 3: LLM Streaming (SEMAPHORE-PROTECTED) ===
             if prompt and not extract_error:
-                yield _sse_event("phase", {"phase": "brain3_stream", "message": "Brain 3: Generating LLM threat analysis..."})
                 t3 = time.time()
 
                 task_id = llm_queue.enqueue(f"Brain 3 LLM {filename}")
+                yield _sse_event("queue_task_id", {"task_id": task_id})
                 
                 llm_queue_acquired = False
                 for result in llm_queue.wait_for_turn_stream(task_id, timeout=1800):
@@ -294,14 +295,15 @@ def scan_apk_stream():
                     elif result is False:
                         break
                     else:
+                        est_wait = int(result * llm_queue.get_avg_processing_time())
                         yield _sse_event("queue", {
                             "position": result,
-                            "estimated_wait_sec": result * 120,
-                            "message": f"You are #{result} in queue. Estimated wait: ~{result * 120 // 60} min"
+                            "estimated_wait_sec": est_wait,
+                            "message": f"You are #{result} in LLM queue. Estimated wait: ~{est_wait} sec"
                         })
-                        yield _sse_event("queue_task_id", {"task_id": task_id})
 
                 if llm_queue_acquired:
+                    yield _sse_event("phase", {"phase": "brain3_stream", "message": "Brain 3: Generating LLM threat analysis..."})
                     try:
                         for token in stream_ollama_tokens(prompt):
                             yield _sse_event("llm_token", {"token": token})
@@ -415,10 +417,11 @@ def scan_quick_stream():
                     got_turn = False
                     break
                 elif isinstance(event, int):
+                    est_wait = int(event * emulator_queue.get_avg_processing_time())
                     yield _sse_event("queue", {
                         "position": event,
-                        "estimated_wait_sec": event * 90,
-                        "message": f"You are #{event} in queue. Estimated wait: ~{event * 90 // 60} min"
+                        "estimated_wait_sec": est_wait,
+                        "message": f"You are #{event} in sandbox queue. Estimated wait: ~{est_wait} sec"
                     })
 
             if not got_turn:
@@ -716,9 +719,9 @@ def lab_analyze_stream():
             })
 
             if prompt and not extract_error:
-                yield _sse_event('phase', {'phase': 'brain3_stream', 'message': 'Generating LLM analysis...'})
                 full_response = ''
                 task_id = llm_queue.enqueue(f"Lab LLM {filename}")
+                yield _sse_event("queue_task_id", {"task_id": task_id})
                 
                 llm_queue_acquired = False
                 for result in llm_queue.wait_for_turn_stream(task_id, timeout=1800):
@@ -729,14 +732,15 @@ def lab_analyze_stream():
                     elif result is False:
                         break
                     else:
+                        est_wait = int(result * llm_queue.get_avg_processing_time())
                         yield _sse_event("queue", {
                             "position": result,
-                            "estimated_wait_sec": result * 120,
-                            "message": f"You are #{result} in queue. Estimated wait: ~{result * 120 // 60} min"
+                            "estimated_wait_sec": est_wait,
+                            "message": f"You are #{result} in LLM queue. Estimated wait: ~{est_wait} sec"
                         })
-                        yield _sse_event("queue_task_id", {"task_id": task_id})
 
                 if llm_queue_acquired:
+                    yield _sse_event('phase', {'phase': 'brain3_stream', 'message': 'Generating LLM analysis...'})
                     try:
                         for token in stream_ollama_tokens(prompt):
                             full_response += token

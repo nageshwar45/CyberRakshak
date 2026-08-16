@@ -63,6 +63,7 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
   int _currentStep = 0;
   String? _queueTaskId;
   int? _queuePosition;
+  int _estimatedWaitSec = 0;
 
   static const _chips = [
     'Is it safe to install?',
@@ -221,7 +222,10 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
       },
       onQueue: (pos, waitSec, msg) {
         if (!mounted) return;
-        setState(() => _queuePosition = pos);
+        setState(() {
+          _queuePosition = pos;
+          _estimatedWaitSec = waitSec;
+        });
       },
       onQueueTaskId: (id) {
         if (!mounted) return;
@@ -231,8 +235,8 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
         if (!mounted) return;
         setState(() {
           _blueprint = blueprint;
-          _phase = _LabPhase.streaming;
-          _currentStep = _steps.length - 1;
+          // Phase stays in blueprint until brain3_stream event arrives
+          // (which now only fires AFTER the LLM lock is acquired)
         });
       },
       onLlmToken: (token) {
@@ -413,23 +417,29 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
                   const SizedBox(height: 30),
                 ],
               ],
-              if (_phase == _LabPhase.uploading || _phase == _LabPhase.blueprint) ...[
-                if (_queueTaskId != null && _queuePosition != null && _queuePosition! > 0)
-                  QueueWaitWidget(
-                    position: _queuePosition!,
-                    onCancel: () async {
-                      await ApiService.cancelQueueTask(_queueTaskId!);
-                      if (!mounted) return;
-                      setState(() {
-                        _phase = _LabPhase.error;
-                        _errorMessage = 'Scan cancelled by user.';
-                        _queueTaskId = null;
-                        _queuePosition = null;
-                      });
-                    },
-                  )
-                else
-                  _buildNeuralWaitCard(isDark),
+              // Queue widget — shown whenever waiting in queue during ANY active phase
+              if (_queueTaskId != null && _queuePosition != null && _queuePosition! > 0 &&
+                  _phase != _LabPhase.idle && _phase != _LabPhase.done && _phase != _LabPhase.error) ...[
+                QueueWaitWidget(
+                  position: _queuePosition!,
+                  estimatedWaitSeconds: _estimatedWaitSec,
+                  onCancel: () async {
+                    await ApiService.cancelQueueTask(_queueTaskId!);
+                    if (!mounted) return;
+                    setState(() {
+                      _phase = _LabPhase.error;
+                      _errorMessage = 'Scan cancelled by user.';
+                      _queueTaskId = null;
+                      _queuePosition = null;
+                    });
+                  },
+                ),
+                const SizedBox(height: 24),
+              ],
+              // Neural wait card — during uploading/blueprint when NOT in queue
+              if ((_phase == _LabPhase.uploading || _phase == _LabPhase.blueprint) &&
+                  !(_queueTaskId != null && _queuePosition != null && _queuePosition! > 0)) ...[
+                _buildNeuralWaitCard(isDark),
                 const SizedBox(height: 24),
               ],
               if (_blueprint.isNotEmpty) ...[_buildBlueprintDashboard(isDark), const SizedBox(height: 20)],
