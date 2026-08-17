@@ -123,6 +123,14 @@ def phishing_check():
     if not url:
         return jsonify({"status": "error", "message": "URL cannot be empty"}), 400
 
+    # Fast Reachability Check
+    try:
+        import requests
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+        requests.get(url, headers=headers, stream=True, timeout=4, verify=False)
+    except requests.exceptions.RequestException:
+        return jsonify({"status": "error", "message": "This URL does not exist or is currently unreachable."}), 400
+
     # Run the 7-Layer Phishing Fortress (without LLM for speed)
     include_llm = data.get("include_llm", False)
     result = run_phishing_analysis(url, include_llm=include_llm)
@@ -147,6 +155,16 @@ def phishing_stream():
     def generate():
         """Generator that yields SSE events as each layer completes."""
         try:
+            # Fast Reachability Check
+            yield _sse_event("phase", {"phase": "validation", "message": "Verifying URL exists..."})
+            try:
+                import requests
+                headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+                requests.get(url, headers=headers, stream=True, timeout=4, verify=False)
+            except requests.exceptions.RequestException:
+                yield _sse_event("error", {"message": "This URL does not exist or is currently unreachable."})
+                return
+
             for event_type, event_data in run_phishing_analysis_streaming(url, include_llm=include_llm):
                 yield _sse_event(event_type, event_data)
         except Exception as e:

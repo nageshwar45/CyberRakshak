@@ -612,15 +612,15 @@ class ApiService {
 
       if (response.statusCode != 200) {
         final body = jsonDecode(response.body);
-        throw Exception(body['message'] ?? 'Phishing check failed');
+        throw Exception('BackendError: ${body['message'] ?? 'Phishing check failed'}');
       }
 
       final json = jsonDecode(response.body);
       return PhishingResult.fromJson(json);
     } catch (e) {
       // If backend is unreachable, fall back to local heuristic analysis
-      if (e is Exception && e.toString().contains('Phishing check failed')) {
-        rethrow;
+      if (e is Exception && e.toString().contains('BackendError:')) {
+        throw Exception(e.toString().replaceAll('Exception: BackendError: ', ''));
       }
       return _localPhishingCheck(url);
     }
@@ -667,7 +667,15 @@ class ApiService {
       final response = await client.send(request).timeout(ApiConfig.phishingStreamTimeout);
 
       if (response.statusCode != 200) {
-        onError?.call('Server returned status ${response.statusCode}');
+        final bodyStr = await response.stream.bytesToString();
+        String errorMsg = 'Server returned status ${response.statusCode}';
+        try {
+          final bodyJson = jsonDecode(bodyStr);
+          if (bodyJson['message'] != null) {
+            errorMsg = bodyJson['message'];
+          }
+        } catch (_) {}
+        onError?.call(errorMsg);
         client.close();
         return;
       }

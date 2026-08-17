@@ -27,6 +27,10 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlparse, parse_qs
 import requests
+import urllib3
+
+# Suppress insecure request warnings for Layer 5 (we intentionally don't verify SSL there)
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # Import the LLM semaphore for concurrency limits
 from task_queue import llm_queue
@@ -121,6 +125,24 @@ HIGH_RISK_TLDS = {
     "loan", "download", "racing", "win", "bid",
     "stream", "review", "gdn", "men", "trade",
     "store", "fun", "icu", "cyou", "cfd",   # Emerging abuse TLDs
+}
+
+# Trusted TLDs — Government, Education, and Military domains are inherently trustworthy
+# These get a negative score adjustment to prevent false positives
+TRUSTED_TLDS = {
+    # Government
+    "gov", "gov.in", "gov.uk", "gov.au", "gov.sg", "gov.za", "gov.br",
+    "gov.cn", "gov.ph", "gov.ng", "gov.pk", "gov.bd", "gov.np",
+    "nic.in", "eci.gov.in",
+    # Education
+    "edu", "edu.in", "edu.au", "edu.sg", "edu.pk", "edu.cn",
+    "ac.in", "ac.uk", "ac.jp", "ac.kr", "ac.za",
+    # Military
+    "mil", "mil.in",
+    # International organizations
+    "int", "org",
+    # Country-code TLDs with strict registration policies
+    "museum", "aero", "coop",
 }
 
 # URL shortener domains
@@ -573,7 +595,7 @@ class ThreatIntelligenceEngine:
                     "threatEntries": [{"url": url}],
                 },
             }
-            response = requests.post(api_url, json=payload, timeout=5)
+            response = requests.post(api_url, json=payload, timeout=(3.0, 5.0))
             if response.ok:
                 data = response.json()
                 if data.get("matches"):
@@ -582,8 +604,16 @@ class ThreatIntelligenceEngine:
                 return "safe"
             print(f"[Layer 2] GSB API returned HTTP {response.status_code}: {response.text[:200]}")
             return "api_error"
+        except requests.exceptions.Timeout:
+            print(f"[Layer 2] GSB API error: Connection timed out.")
+            return "api_error"
+        except requests.exceptions.RequestException as e:
+            err_msg = str(e).split('\n')[0] if str(e) else e.__class__.__name__
+            print(f"[Layer 2] GSB API connection error: {err_msg}")
+            return "api_error"
         except Exception as e:
-            print(f"[Layer 2] GSB API error: {e}")
+            err_msg = str(e).split('\n')[0] if str(e) else e.__class__.__name__
+            print(f"[Layer 2] GSB API error: {err_msg}")
             return "api_error"
 
     def _check_urlhaus(self, url, hostname):
@@ -593,7 +623,7 @@ class ThreatIntelligenceEngine:
             response = requests.post(
                 "https://urlhaus-api.abuse.ch/v1/host/",
                 data={"host": hostname},
-                timeout=5,
+                timeout=(3.0, 5.0),
             )
             if response.ok:
                 data = response.json()
@@ -603,8 +633,16 @@ class ThreatIntelligenceEngine:
                     print(f"[Layer 2] URLhaus THREAT FOUND for: {hostname}")
                     return "threat_found"
             return "safe"
+        except requests.exceptions.Timeout:
+            print(f"[Layer 2] URLhaus API error: Connection timed out.")
+            return "api_error"
+        except requests.exceptions.RequestException as e:
+            err_msg = str(e).split('\n')[0] if str(e) else e.__class__.__name__
+            print(f"[Layer 2] URLhaus API connection error: {err_msg}")
+            return "api_error"
         except Exception as e:
-            print(f"[Layer 2] URLhaus API error: {e}")
+            err_msg = str(e).split('\n')[0] if str(e) else e.__class__.__name__
+            print(f"[Layer 2] URLhaus API error: {err_msg}")
             return "api_error"
 
 
@@ -690,7 +728,8 @@ class DNSWHOISInvestigator:
                     else:
                         results["nameservers"] = [str(ns).lower()]
             except Exception as e:
-                print(f"[Layer 3] WHOIS lookup failed for {hostname}: {e}")
+                err_msg = str(e).split('\n')[0] if str(e) else e.__class__.__name__
+                print(f"[Layer 3] WHOIS lookup failed for {hostname}: {err_msg}")
 
         # --- 3b. DNS Resolution ---
         try:
@@ -910,6 +949,7 @@ class LivePageAnalyzer:
                 flags.append(f"URL redirected {redirect_count} times before landing")
             elif redirect_count >= 2:
                 score += 8
+                flags.append(f"URL redirected {redirect_count} times before landing")
 
             # --- 5b. Final URL mismatch ---
             if hostname:
@@ -1103,15 +1143,23 @@ class PhishingMLClassifier:
 
             score = 0
             flags = []
-            if ml_score >= 80:
-                score = 80  # Proportional: let ML have a real voice
+
+            # Proportional scoring: ML contributes a continuous score
+            # proportional to its confidence, capped at 65 so it can't
+            # single-handedly push the total to HIGH RISK (needs other
+            # layers to agree for that).
+            if ml_score >= 75:
+                score = min(int(ml_score * 0.65), 65)
                 flags.append(f"ML Classifier: {ml_score}% phishing probability (HIGH)")
-            elif ml_score >= 60:
-                score = 55
+            elif ml_score >= 50:
+                score = int(ml_score * 0.50)
                 flags.append(f"ML Classifier: {ml_score}% phishing probability (MODERATE)")
-            elif ml_score >= 40:
-                score = 30
+            elif ml_score >= 30:
+                score = int(ml_score * 0.35)
                 flags.append(f"ML Classifier: {ml_score}% phishing probability (LOW-MODERATE)")
+            elif ml_score >= 15:
+                score = int(ml_score * 0.20)
+                flags.append(f"ML Classifier: {ml_score}% phishing probability (LOW)")
 
             return score, flags, results
 
@@ -1120,11 +1168,50 @@ class PhishingMLClassifier:
             return 0, [], results
 
     def _build_feature_vector(self, meta):
-        """Build a numeric feature vector from all layer metadata."""
+        """Build a numeric feature vector from all layer metadata.
+        
+        IMPORTANT: When Layer 3/4 data is missing (timeouts, errors), we use
+        neutral default values that tell the ML model "I don't know — assume
+        normal". These defaults are ONLY used internally for ML inference and
+        are NEVER shown to the user. The user-facing results still show
+        'Unknown' for missing data.
+        
+        Why this matters: The model's top features by importance are
+        cert_age_days (4970 gain) and has_https (2182 gain). Feeding -1
+        (sentinel) for these causes the model to interpret them as "no
+        certificate exists" and fire 99%+ phishing confidence even for
+        legitimate government URLs.
+        """
         l1 = meta.get("layer1", {})
         l3 = meta.get("layer3", {})
         l4 = meta.get("layer4", {})
         l5 = meta.get("layer5", {})
+
+        # --- Handle missing domain_age_days ---
+        # If WHOIS didn't run or failed, use 365 (1 year) instead of -1.
+        # The model was trained where -1 strongly correlates with phishing,
+        # and 0 means "brand new domain" (also highly suspicious).
+        # 365 is a neutral midpoint that assumes an established domain.
+        domain_age = l3.get("domain_age_days")
+        ml_domain_age = domain_age if domain_age is not None else 365
+
+        # Same logic: if SSL inspection didn't run, use 90 (average cert age)
+        # instead of 0 (brand new cert, suspicious) or -1 (missing).
+        cert_age = l4.get("cert_age_days")
+        ml_cert_age = cert_age if cert_age is not None else 90
+
+        # --- Handle SSL status ---
+        # If SSL check ran and confirmed valid, it's 1. If it ran and
+        # found issues, it's 0. If it didn't run at all but the URL
+        # uses HTTPS, give benefit of the doubt (1).
+        ssl_status = l4.get("ssl_status", "")
+        if ssl_status == "Valid & Secure":
+            ml_ssl_valid = 1
+        elif ssl_status in ("", "Not Applicable") and l1.get("has_https"):
+            # SSL check didn't run but URL uses HTTPS — assume valid
+            ml_ssl_valid = 1
+        else:
+            ml_ssl_valid = 0
 
         features = [
             l1.get("url_length", 0),
@@ -1138,10 +1225,10 @@ class PhishingMLClassifier:
             1 if l1.get("has_https") else 0,
             1 if l1.get("high_risk_tld") else 0,
             1 if l1.get("brand_impersonation") else 0,
-            l3.get("domain_age_days", -1) if l3.get("domain_age_days") is not None else -1,
+            ml_domain_age,       # Neutral default when unknown (not shown to user)
             1 if l3.get("whois_privacy") else 0,
-            1 if l4.get("ssl_status") == "Valid & Secure" else 0,
-            l4.get("cert_age_days", -1) if l4.get("cert_age_days") is not None else -1,
+            ml_ssl_valid,        # Benefit of the doubt for HTTPS URLs
+            ml_cert_age,         # Neutral default when unknown (not shown to user)
             1 if l1.get("is_shortener") else 0,
             1 if l5.get("has_login_form") else 0,
             1 if l5.get("has_password_field") else 0,
@@ -1356,32 +1443,36 @@ _llm_verdict = LLMPhishingVerdict()
 # ADAPTIVE CONFIDENCE-WEIGHTED SCORING
 # ============================================================================
 def _calculate_final_score(l1_score, l2_score, l3_score, l4_score, l5_score, l6_score,
-                           l2_results, l6_results):
+                           l2_results, l6_results, hostname=""):
     """
-    Adaptive Confidence-Weighted Scoring Algorithm.
+    Adaptive Confidence-Weighted Scoring Algorithm v2.
 
-    Instead of a flat weighted average where zero-score layers (timeouts, errors,
-    no-data) dilute the danger signal, this algorithm:
-    1. Assigns each layer a weight AND a confidence (did it actually gather data?)
-    2. Excludes zero-confidence layers from the average
-    3. Applies escalation rules for unmistakable danger signals
-    4. Returns (total_score, verdict)
+    Key design principles:
+    1. No single layer can dictate the final score (except blacklist hits).
+    2. ML is ONE voice among many — it cannot override the consensus.
+    3. Trusted TLDs (.gov, .edu, .mil) get a negative score adjustment.
+    4. When multiple non-ML layers agree a URL is dangerous, boost the score.
+    5. When multiple non-ML layers agree a URL is safe, dampen ML false positives.
+    6. Returns (total_score, verdict)
     """
 
-    # Layer weights (how important each layer is)
+    # --- Asymmetric Layer 2 weighting ---
+    # L2 is authoritative when it FINDS threats (blacklists are ground truth).
+    # But "not in any blacklist" is weak evidence of safety — new phishing
+    # URLs aren't in blacklists yet. So L2 gets high weight when positive,
+    # but low weight when negative, to avoid diluting other layers' signals.
+    l2_is_threat = l2_results.get("is_blacklisted", False)
+    l2_weight = 0.25 if l2_is_threat else 0.08  # Asymmetric: strong positive, weak negative
+
     weights = {
-        "l1": 0.20,   # URL structure signals
-        "l2": 0.25,   # Threat intelligence (highest weight)
-        "l3": 0.15,   # DNS/WHOIS
-        "l4": 0.10,   # SSL/TLS
-        "l5": 0.20,   # Page content
-        "l6": 0.10,   # ML classifier
+        "l1": 0.22,   # URL structure signals
+        "l2": l2_weight,
+        "l3": 0.18,   # DNS/WHOIS
+        "l4": 0.12,   # SSL/TLS
+        "l5": 0.18,   # Page content
+        "l6": 0.12,   # ML classifier
     }
 
-    # Determine confidence for each layer:
-    # A layer has confidence if it actually ran and produced meaningful data.
-    # A score of 0 from a layer that DID run (e.g., GSB says "safe") is valid.
-    # But we need to distinguish "ran and found nothing" from "didn't run at all".
     scores = {
         "l1": l1_score,
         "l2": l2_score,
@@ -1391,26 +1482,22 @@ def _calculate_final_score(l1_score, l2_score, l3_score, l4_score, l5_score, l6_
         "l6": l6_score,
     }
 
-    # Layer 1 always runs (pure text analysis, no I/O), so always confident
+    # Determine confidence for each layer
     confidence = {"l1": 1.0}
 
-    # Layer 2: confident if at least one feed responded (not all api_error)
+    # Layer 2: confident if at least one feed responded
     gsb_status = l2_results.get("google_safe_browsing", "not_checked")
     urlhaus_status = l2_results.get("urlhaus", "not_checked")
     cache_status = l2_results.get("local_cache", "not_checked")
     l2_responded = any(s not in ("api_error", "not_checked") for s in [gsb_status, urlhaus_status, cache_status])
     confidence["l2"] = 1.0 if (l2_responded or l2_score > 0) else 0.0
 
-    # Layer 3: confident if we got any data (resolved IP, domain age, etc.)
-    confidence["l3"] = 1.0 if l3_score > 0 else 0.5  # Partial confidence even if clean
-
-    # Layer 4: confident if SSL check ran (even HTTP-only is a result)
+    # Layers 3-5: full confidence if they found something, partial otherwise
+    confidence["l3"] = 1.0 if l3_score > 0 else 0.5
     confidence["l4"] = 1.0 if l4_score > 0 else 0.5
-
-    # Layer 5: confident if page was actually fetched
     confidence["l5"] = 1.0 if l5_score > 0 else 0.5
 
-    # Layer 6: confident if ML model is available and ran
+    # Layer 6: confident if ML model ran
     ml_score = l6_results.get("ml_score")
     confidence["l6"] = 1.0 if ml_score is not None else 0.0
 
@@ -1427,21 +1514,45 @@ def _calculate_final_score(l1_score, l2_score, l3_score, l4_score, l5_score, l6_
     else:
         raw_total = 0.0
 
-    # --- Escalation Rules (mathematically clean, no magic numbers) ---
-    # If any single layer screams danger, the final score must reflect it
-    max_layer_score = max(l1_score, l2_score, l3_score, l4_score, l5_score, l6_score)
-    if max_layer_score >= 80:
-        raw_total = max(raw_total, max_layer_score)
-
-    # If ML model is highly confident, enforce a minimum
-    if ml_score is not None and ml_score >= 90:
-        raw_total = max(raw_total, 80)
-    elif ml_score is not None and ml_score >= 80:
-        raw_total = max(raw_total, 70)
-
-    # If blacklisted by any feed, enforce a minimum
+    # --- Escalation: Blacklist hits are authoritative ---
     if l2_results.get("is_blacklisted"):
         raw_total = max(raw_total, 75)
+
+    # --- Multi-Layer Threat Consensus ---
+    # When 3+ NON-ML layers independently flag issues (score >= 10), that's
+    # strong corroboration. New phishing URLs won't be in blacklists, but
+    # they'll trigger URL structure, DNS, SSL, and page content checks.
+    threat_layers = sum(1 for s in [l1_score, l3_score, l4_score, l5_score] if s >= 10)
+    if threat_layers >= 3:
+        # Strong multi-layer agreement — boost the score
+        raw_total = max(raw_total, 55)
+    elif threat_layers >= 2 and l1_score >= 25:
+        # 2 layers + strong URL DNA signal — likely suspicious
+        raw_total = max(raw_total, 45)
+
+    # --- Trusted TLD Bonus ---
+    is_trusted_tld = False
+    if hostname:
+        hostname_lower = hostname.lower()
+        for trusted in TRUSTED_TLDS:
+            if hostname_lower.endswith("." + trusted) or hostname_lower == trusted:
+                is_trusted_tld = True
+                break
+
+    if is_trusted_tld and not l2_results.get("is_blacklisted"):
+        raw_total = raw_total * 0.25
+        if l2_score == 0 and l3_score <= 10 and l5_score <= 10:
+            raw_total = min(raw_total, 15)
+
+    # --- Safe Signals Consensus ---
+    # Only dampen the score when ML is the ONLY layer raising concerns.
+    # If other layers also flag issues, ML is corroborating, not false-positive.
+    non_ml_max = max(l1_score, l2_score, l3_score, l4_score, l5_score)
+    safe_layer_count = sum(1 for s in [l1_score, l2_score, l3_score, l4_score, l5_score]
+                           if s <= 5)
+    if safe_layer_count >= 4 and non_ml_max <= 10 and not l2_results.get("is_blacklisted"):
+        # All non-ML layers agree it's safe — ML is likely a false positive
+        raw_total = raw_total * 0.5
 
     total_score = min(int(round(raw_total)), 100)
 
@@ -1450,8 +1561,10 @@ def _calculate_final_score(l1_score, l2_score, l3_score, l4_score, l5_score, l6_
         verdict = "HIGH RISK — Likely phishing attempt"
     elif total_score >= 40:
         verdict = "SUSPICIOUS — Exercise caution"
-    else:
+    elif total_score >= 20:
         verdict = "LOW RISK — Appears legitimate"
+    else:
+        verdict = "SAFE — No threats detected"
 
     return total_score, verdict
 
@@ -1777,19 +1890,22 @@ def run_phishing_analysis(url, include_llm=False):
         future_l4 = executor.submit(_ssl_inspector.inspect, hostname, scheme)
 
         try:
-            l2_score, l2_flags, l2_results = future_l2.result(timeout=12)
+            l2_score, l2_flags, l2_results = future_l2.result(timeout=25)
         except Exception as e:
-            print(f"[Phishing Engine] Layer 2 error: {e}")
+            err_msg = str(e).split('\n')[0] if str(e) else e.__class__.__name__
+            print(f"[Phishing Engine] Layer 2 error: {err_msg}")
 
         try:
-            l3_score, l3_flags, l3_results = future_l3.result(timeout=12)
+            l3_score, l3_flags, l3_results = future_l3.result(timeout=25)
         except Exception as e:
-            print(f"[Phishing Engine] Layer 3 error: {e}")
+            err_msg = str(e).split('\n')[0] if str(e) else e.__class__.__name__
+            print(f"[Phishing Engine] Layer 3 error: {err_msg}")
 
         try:
-            l4_score, l4_flags, l4_results = future_l4.result(timeout=12)
+            l4_score, l4_flags, l4_results = future_l4.result(timeout=25)
         except Exception as e:
-            print(f"[Phishing Engine] Layer 4 error: {e}")
+            err_msg = str(e).split('\n')[0] if str(e) else e.__class__.__name__
+            print(f"[Phishing Engine] Layer 4 error: {err_msg}")
 
     timings["layer2_3_4_parallel_sec"] = round(time.time() - t_parallel, 3)
     all_scores["layer2"] = l2_score
@@ -1829,9 +1945,16 @@ def run_phishing_analysis(url, include_llm=False):
     # === Calculate total score using Adaptive Confidence-Weighted Scoring ===
     total_score, verdict = _calculate_final_score(
         l1_score, l2_score, l3_score, l4_score, l5_score, l6_score,
-        l2_results, l6_results
+        l2_results, l6_results, hostname
     )
     all_scores["total"] = total_score
+
+    # If the URL is safe, filter out high ML warnings that were overruled by consensus
+    # to avoid confusing the user with scary flags on safe URLs.
+    if total_score < 40:
+        all_flags = [f for f in all_flags if not f.startswith("ML Classifier:")]
+        l6_flags = [f for f in l6_flags if not f.startswith("ML Classifier:")]
+        all_metadata["layer6_flags"] = l6_flags
 
     # Domain age string for backward compatibility
     domain_age_days = l3_results.get("domain_age_days")
@@ -2029,6 +2152,19 @@ def run_phishing_analysis_streaming(url, include_llm=True):
     all_flags.extend(l6_flags)
     all_metadata["layer6"] = l6_results
     all_metadata["layer6_flags"] = l6_flags
+    # Calculate total score BEFORE yielding layer 6, so we can filter ML flags if needed
+    total_score, verdict = _calculate_final_score(
+        l1_score, l2_score, l3_score, l4_score, l5_score, l6_score,
+        l2_results, l6_results, hostname
+    )
+    all_scores["total"] = total_score
+
+    # Filter out ML flags if the final verdict is SAFE
+    if total_score < 40:
+        l6_flags = [f for f in l6_flags if not f.startswith("ML Classifier:")]
+        all_flags = [f for f in all_flags if not f.startswith("ML Classifier:")]
+        all_metadata["layer6_flags"] = l6_flags
+
     yield ("layer_result", {
         "layer": 6,
         "name": "ML Classifier",
@@ -2037,13 +2173,6 @@ def run_phishing_analysis_streaming(url, include_llm=True):
         "time_sec": round(time.time() - t5, 3),
         "ml_score": l6_results.get("ml_score"),
     })
-
-    # Calculate total score using Adaptive Confidence-Weighted Scoring
-    total_score, verdict = _calculate_final_score(
-        l1_score, l2_score, l3_score, l4_score, l5_score, l6_score,
-        l2_results, l6_results
-    )
-    all_scores["total"] = total_score
 
     # Domain age string
     domain_age_days = l3_results.get("domain_age_days")
