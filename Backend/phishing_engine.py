@@ -1844,7 +1844,7 @@ def run_phishing_analysis(url, include_llm=False):
     # Normalize URL
     original_url = url
     if not url.startswith(("http://", "https://")):
-        url = "http://" + url
+        url = "https://" + url
 
     try:
         parsed = urlparse(url)
@@ -2045,7 +2045,7 @@ def run_phishing_analysis_streaming(url, include_llm=True):
 
     # Normalize URL
     if not url.startswith(("http://", "https://")):
-        url = "http://" + url
+        url = "https://" + url
 
     try:
         parsed = urlparse(url)

@@ -127,7 +127,8 @@ def phishing_check():
     try:
         import requests
         headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-        requests.get(url, headers=headers, stream=True, timeout=4, verify=False)
+        check_url = url if url.startswith(("http://", "https://")) else "https://" + url
+        requests.get(check_url, headers=headers, stream=True, timeout=4, verify=False)
     except requests.exceptions.RequestException:
         return jsonify({"status": "error", "message": "This URL does not exist or is currently unreachable."}), 400
 
@@ -160,7 +161,8 @@ def phishing_stream():
             try:
                 import requests
                 headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-                requests.get(url, headers=headers, stream=True, timeout=4, verify=False)
+                check_url = url if url.startswith(("http://", "https://")) else "https://" + url
+                requests.get(check_url, headers=headers, stream=True, timeout=4, verify=False)
             except requests.exceptions.RequestException:
                 yield _sse_event("error", {"message": "This URL does not exist or is currently unreachable."})
                 return
