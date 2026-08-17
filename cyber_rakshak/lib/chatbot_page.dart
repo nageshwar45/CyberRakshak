@@ -12,7 +12,7 @@ class _ChatbotPageState extends State<ChatbotPage> {
   final List<Map<String, dynamic>> _messages = [
     {
       'isUser': false,
-      'text': 'Hello! I am your CyberRakshak AI assistant. How can I help you stay secure today?',
+      'text': 'Hello! I am Rakshak AI, your digital guardian. How can I help you stay secure today?',
     }
   ];
   bool _isTyping = false;
@@ -55,13 +55,13 @@ class _ChatbotPageState extends State<ChatbotPage> {
               decoration: const BoxDecoration(
                 shape: BoxShape.circle,
                 image: DecorationImage(
-                  image: AssetImage('assets/chatbot_3d_logo.png'),
+                  image: AssetImage('assets/chatbot_3d_logo_new.jpg'),
                   fit: BoxFit.cover,
                 ),
               ),
             ),
             const SizedBox(width: 10),
-            const Text('Cyber AI Assistant', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text('Rakshak AI', style: TextStyle(fontWeight: FontWeight.bold)),
           ],
         ),
         backgroundColor: Colors.transparent,
@@ -75,11 +75,10 @@ class _ChatbotPageState extends State<ChatbotPage> {
       backgroundColor: Colors.transparent, // Let the body background show through
       body: Container(
         decoration: BoxDecoration(
-          color: const Color(0xFF020408), // Always dark/black background
+          color: const Color(0xFF020408),
           image: DecorationImage(
             image: const AssetImage('assets/chat_bg.png'),
             fit: BoxFit.cover,
-            // Always apply a dark filter so the wallpaper looks like a dark theme
             colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: 0.6), BlendMode.darken),
           ),
         ),
@@ -92,31 +91,31 @@ class _ChatbotPageState extends State<ChatbotPage> {
                 child: ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 16.0),
                   itemCount: _messages.length,
-              itemBuilder: (context, index) {
-                final message = _messages[index];
-                return _buildMessageBubble(
-                  message['text'],
-                  message['isUser'],
-                  isDark,
-                );
-              },
-            ),
-          ),
-          if (_isTyping)
-            Padding(
-              padding: const EdgeInsets.only(left: 20, bottom: 10),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Cyber AI is typing...',
-                  style: TextStyle(color: Colors.grey[500], fontStyle: FontStyle.italic),
+                  itemBuilder: (context, index) {
+                    final message = _messages[index];
+                    return _buildMessageBubble(
+                      message['text'],
+                      message['isUser'],
+                      isDark,
+                    );
+                  },
                 ),
               ),
-            ),
-          _buildMessageComposer(isDark),
-        ],
-      ),
-      ),
+              if (_isTyping)
+                Padding(
+                  padding: const EdgeInsets.only(left: 20, bottom: 10),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Rakshak AI is typing...',
+                      style: TextStyle(color: Colors.grey[500], fontStyle: FontStyle.italic),
+                    ),
+                  ),
+                ),
+              _buildMessageComposer(isDark),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -139,7 +138,7 @@ class _ChatbotPageState extends State<ChatbotPage> {
                 decoration: const BoxDecoration(
                   shape: BoxShape.circle,
                   image: DecorationImage(
-                    image: AssetImage('assets/chatbot_3d_logo.png'),
+                    image: AssetImage('assets/chatbot_3d_logo_new.jpg'),
                     fit: BoxFit.cover,
                   ),
                 ),
@@ -148,28 +147,28 @@ class _ChatbotPageState extends State<ChatbotPage> {
           Flexible(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-              decoration: BoxDecoration(
-                color: isUser 
-                    ? themePrimary 
-                    : (isDark ? const Color(0xFF1E222D) : Colors.white),
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(20),
-                  topRight: const Radius.circular(20),
-                  bottomLeft: isUser ? const Radius.circular(20) : const Radius.circular(0),
-                  bottomRight: isUser ? const Radius.circular(0) : const Radius.circular(20),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 5,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
+              decoration: isUser
+                  ? BoxDecoration(
+                      color: themePrimary,
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(20),
+                        topRight: Radius.circular(20),
+                        bottomLeft: Radius.circular(20),
+                        bottomRight: Radius.circular(0),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.1),
+                          blurRadius: 5,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    )
+                  : null, // No decoration for chatbot (floating text)
               child: Text(
                 text,
-                style: TextStyle(
-                  color: isUser ? Colors.white : (isDark ? Colors.white : Colors.black87),
+                style: const TextStyle(
+                  color: Colors.white,
                   fontSize: 15,
                 ),
               ),
@@ -242,3 +241,4 @@ class _ChatbotPageState extends State<ChatbotPage> {
     );
   }
 }
+

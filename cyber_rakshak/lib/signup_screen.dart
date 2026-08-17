@@ -85,7 +85,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   Future<void> _handleSignUp() async {
-    final s = S.of(context);
     
     // Strict Validation
     final nameInput = _nameController.text.trim();

@@ -124,8 +124,6 @@ class _CyberLabPageState extends State<CyberLabPage> with TickerProviderStateMix
     if (result == null || result.files.single.path == null) return;
     _apkName = result.files.single.name;
     final filePath = result.files.single.path!;
-    final fileSize = result.files.single.size;
-
     // === HASH VAULT CHECK ===
     setState(() {
       _isHashing = true;

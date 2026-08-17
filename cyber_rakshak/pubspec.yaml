@@ -83,7 +83,8 @@ flutter:
   assets:
     - assets/app_icon.png
     - assets/app_icon-remove.png
-    - assets/chatbot_3d_logo.png
+    - assets/chatbot_3d_logo_new.jpg
+    - assets/chat_bg.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

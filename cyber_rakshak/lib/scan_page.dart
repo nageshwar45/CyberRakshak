@@ -213,7 +213,6 @@ class _ScanPageState extends State<ScanPage> with TickerProviderStateMixin {
   Widget _buildVaultDecisionCard(bool isDark, S s) {
     final vault = _vaultEntry!;
     final isThreat = vault.isThreat;
-    final statusColor = isThreat ? const Color(0xFFF44336) : const Color(0xFF4CAF50);
     final timeAgo = ScanHistoryService.timeAgo(vault.lastScannedAt);
 
     return Container(

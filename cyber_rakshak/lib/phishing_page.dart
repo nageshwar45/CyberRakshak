@@ -19,7 +19,6 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
   PhishingResult? _analysisResult;
 
   // Streaming state
-  String _currentPhase = '';
   String _currentPhaseMessage = '';
   final List<Map<String, dynamic>> _layerResults = [];
   Map<String, dynamic>? _scoreData;
@@ -1188,7 +1187,6 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
       _threatProfile = null;
       _llmVerdict = '';
       _llmStreaming = false;
-      _currentPhase = '';
       _currentPhaseMessage = '';
     });
 
@@ -1236,7 +1234,6 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
         onPhase: (phase, message) {
           if (!mounted) return;
           setState(() {
-            _currentPhase = phase;
             _currentPhaseMessage = message;
           });
         },

@@ -371,7 +371,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         ],
                       ),
                       child: ClipOval(
-                        child: Image.asset('assets/chatbot_3d_logo.png', width: 56, height: 56, fit: BoxFit.cover),
+                        child: Image.asset('assets/chatbot_3d_logo_new.jpg', width: 56, height: 56, fit: BoxFit.cover),
                       ),
                     ),
                   ),
