@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'api_service.dart';
 
 class ChatbotPage extends StatefulWidget {
   const ChatbotPage({super.key});
@@ -23,21 +24,43 @@ class _ChatbotPageState extends State<ChatbotPage> {
     
     setState(() {
       _messages.add({'isUser': true, 'text': text});
+      _messages.add({'isUser': false, 'text': ''});
       _isTyping = true;
     });
 
-    // Mock delay for AI response
-    Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) {
-        setState(() {
-          _isTyping = false;
-          _messages.add({
-            'isUser': false,
-            'text': 'This is a simulated response. Once the backend API is connected, I will provide real answers!'
+    final history = _messages
+        .where((m) => m['text'].isNotEmpty)
+        .map((m) => {
+              'role': m['isUser'] ? 'user' : 'assistant',
+              'content': m['text']
+            })
+        .toList();
+
+    ApiService.generalChat(
+      messages: history,
+      onToken: (token) {
+        if (mounted) {
+          setState(() {
+            _messages.last['text'] += token;
           });
-        });
-      }
-    });
+        }
+      },
+      onDone: () {
+        if (mounted) {
+          setState(() {
+            _isTyping = false;
+          });
+        }
+      },
+      onError: (err) {
+        if (mounted) {
+          setState(() {
+            _messages.last['text'] += '\n[Error: $err]';
+            _isTyping = false;
+          });
+        }
+      },
+    );
   }
 
   @override

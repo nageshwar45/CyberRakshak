@@ -836,6 +836,40 @@ def lab_chat():
 
 
 # ---------------------------------------------------------
+# GENERAL CHAT ENDPOINT (Home Page Chatbot)
+# ---------------------------------------------------------
+@app.route('/api/general-chat', methods=['POST'])
+def general_chat():
+    data = request.get_json()
+    messages = data.get('messages')
+
+    if not messages or not isinstance(messages, list):
+        return jsonify({'status': 'error', 'message': 'Missing or invalid messages list'}), 400
+
+    def generate():
+        try:
+            full_response = ''
+            task_id = llm_queue.enqueue("General Chat")
+            if llm_queue.wait_for_turn(task_id, timeout=300):
+                try:
+                    for token in stream_ollama_chat(messages):
+                        full_response += token
+                        yield _sse_event('chat_token', {'token': token})
+                finally:
+                    llm_queue.release(task_id)
+            else:
+                full_response = '[LLM is busy with another request. Please try again shortly.]'
+                yield _sse_event('chat_token', {'token': full_response})
+            
+            yield _sse_event('chat_done', {})
+
+        except Exception as e:
+            yield _sse_event('error', {'message': f'Chat failed: {str(e)}'})
+
+    return Response(generate(), mimetype='text/event-stream', headers={'Cache-Control': 'no-cache', 'Connection': 'keep-alive'})
+
+
+# ---------------------------------------------------------
 # QUEUE STATUS ENDPOINT (for Flutter queue position polling)
 # ---------------------------------------------------------
 @app.route("/api/queue-status", methods=["GET"])

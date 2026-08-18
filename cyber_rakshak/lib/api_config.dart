@@ -18,6 +18,7 @@ class ApiConfig {
   static String get scanQuickStreamEndpoint => '$baseUrl/api/scan-quick-stream';
   static String get labAnalyzeEndpoint => '$baseUrl/api/lab-analyze';
   static String get labChatEndpoint => '$baseUrl/api/lab-chat';
+  static String get generalChatEndpoint => '$baseUrl/api/general-chat';
   static String get phishingEndpoint => '$baseUrl/api/phishing-check';
   static String get phishingStreamEndpoint => '$baseUrl/api/phishing-stream';
   static String get queueStatusEndpoint => '$baseUrl/api/queue-status';

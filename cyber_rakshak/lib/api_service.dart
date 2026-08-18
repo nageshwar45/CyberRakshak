@@ -625,6 +625,66 @@ class ApiService {
     }
   }
 
+  /// General AI Chatbot (Home Page). Connects to Gemma4:12b.
+  static Future<void> generalChat({
+    required List<Map<String, dynamic>> messages,
+    OnLlmTokenCallback? onToken,
+    VoidCallback? onDone,
+    OnErrorCallback? onError,
+  }) async {
+    try {
+      final request = http.Request('POST', Uri.parse(ApiConfig.generalChatEndpoint))
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode({'messages': messages});
+
+      final streamedResponse = await request.send().timeout(ApiConfig.scanTimeout);
+
+      if (streamedResponse.statusCode != 200) {
+        final body = await streamedResponse.stream.bytesToString();
+        onError?.call('Chat error: $body');
+        return;
+      }
+
+      String sseBuffer = '';
+      await for (final chunk in streamedResponse.stream.transform(utf8.decoder)) {
+        sseBuffer += chunk;
+        final parts = sseBuffer.split('\n\n');
+        sseBuffer = parts.removeLast();
+
+        for (final part in parts) {
+          if (part.trim().isEmpty) continue;
+          String eventType = 'message';
+          String dataStr = '';
+          for (final line in part.split('\n')) {
+            if (line.startsWith('event: ')) {
+              eventType = line.substring(7).trim();
+            } else if (line.startsWith('data: ')) {
+              dataStr += line.substring(6);
+            }
+          }
+
+          if (dataStr.isEmpty) continue;
+          Map<String, dynamic> data;
+          try { data = jsonDecode(dataStr); } catch (_) { continue; }
+
+          switch (eventType) {
+            case 'chat_token':
+              onToken?.call(data['token'] ?? '');
+              break;
+            case 'chat_done':
+              onDone?.call();
+              break;
+            case 'error':
+              onError?.call(data['message'] ?? 'Chat failed');
+              break;
+          }
+        }
+      }
+    } catch (e) {
+      onError?.call('Network error: $e');
+    }
+  }
+
   /// Analyze a URL for phishing threats (7-Layer Phishing Fortress).
   /// Uses the non-streaming endpoint for a quick result.
   static Future<PhishingResult> checkPhishing(String url, {bool includeLlm = false}) async {
