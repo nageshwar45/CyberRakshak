@@ -665,7 +665,7 @@ class ThreatIntelligenceEngine:
                     "threatEntries": [{"url": url}],
                 },
             }
-            response = requests.post(api_url, json=payload, timeout=(3.0, 5.0))
+            response = requests.post(api_url, json=payload, timeout=(5.0, 10.0))
             if response.ok:
                 data = response.json()
                 if data.get("matches"):
@@ -693,7 +693,7 @@ class ThreatIntelligenceEngine:
             response = requests.post(
                 "https://urlhaus-api.abuse.ch/v1/host/",
                 data={"host": hostname},
-                timeout=(3.0, 5.0),
+                timeout=(5.0, 10.0),
             )
             if response.ok:
                 data = response.json()
@@ -748,9 +748,13 @@ class DNSWHOISInvestigator:
         # --- 3a. WHOIS Lookup (domain age + registrar) ---
         if HAS_WHOIS:
             try:
+                # Always query WHOIS on the root domain, not the subdomain (like www)
+                _, domain, tld = _extract_domain_parts(hostname)
+                root_domain = f"{domain}.{tld}" if domain and tld else hostname
+                
                 executor = ThreadPoolExecutor(max_workers=1)
-                future = executor.submit(python_whois.whois, hostname)
-                w = future.result(timeout=5.0)
+                future = executor.submit(python_whois.whois, root_domain)
+                w = future.result(timeout=25.0)
                 executor.shutdown(wait=False)
                 
                 # Domain age
@@ -1087,16 +1091,27 @@ class LivePageAnalyzer:
                 if title_tag:
                     title = title_tag.get_text(strip=True)
                     results["page_title"] = title[:100]
+                    
                     # Check if title mentions a brand but domain doesn't match
                     title_lower = title.lower()
-                    for brand in KNOWN_BRANDS:
-                        if brand in title_lower:
-                            _, domain, _ = _extract_domain_parts(hostname or "")
-                            if brand not in domain.lower() and domain.lower() not in brand:
-                                score += 18
-                                flags.append(f"Page title mentions '{brand}' but domain doesn't match")
-                                results["title_brand_mismatch"] = True
-                                break
+                    url_lower = url.lower()
+                    
+                    # Contextual Exemption: News / Security Blogs often mention brands in titles
+                    is_news_article = any(kw in url_lower for kw in ["/blog", "/news", "/article", "/press", "/story"])
+                    is_long_title = len(title_lower) > 40
+                    reporting_keywords = ["scam", "malware", "phishing", "news", "testing", "update", "vulnerability", "breach", "hack", "patch", "report"]
+                    has_reporting_context = any(kw in title_lower for kw in reporting_keywords)
+
+                    # Apply penalty ONLY if it doesn't look like a legitimate news report
+                    if not (is_news_article or (is_long_title and has_reporting_context)):
+                        for brand in KNOWN_BRANDS:
+                            if brand in title_lower:
+                                _, domain, _ = _extract_domain_parts(hostname or "")
+                                if brand not in domain.lower() and domain.lower() not in brand:
+                                    score += 18
+                                    flags.append(f"Page title mentions '{brand}' but domain doesn't match")
+                                    results["title_brand_mismatch"] = True
+                                    break
 
                 # --- 5f. Hidden iframes ---
                 iframes = soup.find_all("iframe")
