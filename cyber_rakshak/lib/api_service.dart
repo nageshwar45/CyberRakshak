@@ -119,6 +119,7 @@ class PhishingResult {
   final String registrarName;
   final String registrantName;
   final String ipAddress;
+  final String certAge;
 
   PhishingResult({
     required this.isSafe,
@@ -138,10 +139,15 @@ class PhishingResult {
     this.registrarName = 'Unknown',
     this.registrantName = 'Unknown',
     this.ipAddress = 'Unknown',
+    this.certAge = 'Unknown',
   });
 
   factory PhishingResult.fromJson(Map<String, dynamic> json) {
     final layer3 = (json['layer_results'] ?? {})['layer3_dns_whois'] ?? {};
+    final layer4 = (json['layer_results'] ?? {})['layer4_ssl_tls'] ?? {};
+    final certAgeDays = layer4['cert_age_days'];
+    final certAgeStr = certAgeDays != null ? '$certAgeDays days' : 'Unknown';
+
     return PhishingResult(
       isSafe: json['safe'] ?? true,
       sslStatus: json['ssl_status'] ?? 'Unknown',
@@ -162,6 +168,7 @@ class PhishingResult {
       registrarName: layer3['registrar'] ?? 'Unknown',
       registrantName: layer3['registrant'] ?? 'Unknown',
       ipAddress: layer3['resolved_ip'] ?? 'Unknown',
+      certAge: certAgeStr,
     );
   }
 }

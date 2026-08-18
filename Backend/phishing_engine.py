@@ -239,11 +239,13 @@ class URLDNAAnalyzer:
     network calls. Runs in ~5ms.
     """
 
-    def analyze(self, url, parsed, hostname):
+    def analyze(self, url, parsed, hostname, original_url=None, redirect_chain=None):
         """Run all Layer 1 checks and return (score, flags, metadata)."""
         score = 0
         flags = []
         metadata = {}
+        
+        redirect_chain = redirect_chain or []
 
         # --- 1a. Entropy analysis ---
         if hostname:
@@ -316,13 +318,25 @@ class URLDNAAnalyzer:
 
         # --- 1i. URL shortener detection ---
         is_shortener = False
-        if hostname:
+        hosts_to_check = [hostname]
+        if original_url:
+            try:
+                hosts_to_check.append(urlparse(original_url).hostname)
+            except: pass
+        for chain_url in redirect_chain:
+            try:
+                hosts_to_check.append(urlparse(chain_url).hostname)
+            except: pass
+            
+        for h in filter(None, hosts_to_check):
             for s in URL_SHORTENERS:
-                if hostname.endswith(s) or hostname == s:
+                if h.endswith(s) or h == s:
                     score += 15
                     flags.append(f"URL shortener detected: {s}")
                     is_shortener = True
                     break
+            if is_shortener:
+                break
         metadata["is_shortener"] = is_shortener
 
         # --- 1j. Excessive subdomains ---
@@ -393,8 +407,7 @@ class URLDNAAnalyzer:
 
         # --- 1q. HTTPS check ---
         if parsed.scheme == "http":
-            score += 10
-            flags.append("No SSL encryption (HTTP only)")
+            # Handled by Layer 4 (SSLDeepInspector), avoid double penalty
             metadata["has_https"] = False
         else:
             metadata["has_https"] = True
@@ -678,7 +691,11 @@ class DNSWHOISInvestigator:
         # --- 3a. WHOIS Lookup (domain age + registrar) ---
         if HAS_WHOIS:
             try:
-                w = python_whois.whois(hostname)
+                executor = ThreadPoolExecutor(max_workers=1)
+                future = executor.submit(python_whois.whois, hostname)
+                w = future.result(timeout=5.0)
+                executor.shutdown(wait=False)
+                
                 # Domain age
                 creation_date = w.creation_date
                 if isinstance(creation_date, list):
@@ -800,7 +817,7 @@ class SSLDeepInspector:
 
         if scheme != "https":
             results["ssl_status"] = "Missing (HTTP)"
-            score += 12
+            score += 10  # Reduced to 10 to allow safe consensus logic to trigger for otherwise clean domains
             flags.append("No SSL encryption (HTTP only)")
             return score, flags, results
 
@@ -955,10 +972,10 @@ class LivePageAnalyzer:
             # --- 5a. Redirect chain analysis ---
             redirect_count = len(response.history)
             results["redirect_count"] = redirect_count
-            if redirect_count >= 3:
+            if redirect_count >= 4:
                 score += 15
                 flags.append(f"URL redirected {redirect_count} times before landing")
-            elif redirect_count >= 2:
+            elif redirect_count >= 3:
                 score += 8
                 flags.append(f"URL redirected {redirect_count} times before landing")
 
@@ -1836,6 +1853,27 @@ def _get_similar_attack_description(category):
     return patterns.get(category, "")
 
 
+def _resolve_final_url(url):
+    """
+    Fast HEAD request to follow redirects and find the true final landing page.
+    Returns (final_url, redirect_chain_list)
+    """
+    try:
+        r = requests.head(
+            url,
+            allow_redirects=True,
+            timeout=5,
+            headers={
+                "User-Agent": BROWSER_USER_AGENT,
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            },
+            verify=False
+        )
+        return r.url, [req.url for req in r.history]
+    except Exception:
+        return url, []
+
+
 def run_phishing_analysis(url, include_llm=False):
     """
     Main orchestrator: runs all 7 layers and returns a comprehensive result.
@@ -1854,6 +1892,9 @@ def run_phishing_analysis(url, include_llm=False):
     original_url = url
     if not url.startswith(("http://", "https://")):
         url = "https://" + url
+
+    # === LAYER 0: URL Resolution ===
+    url, redirect_chain = _resolve_final_url(url)
 
     try:
         parsed = urlparse(url)
@@ -1879,7 +1920,7 @@ def run_phishing_analysis(url, include_llm=False):
 
     # === LAYER 1: URL DNA Analysis ===
     t0 = time.time()
-    l1_score, l1_flags, l1_meta = _url_dna.analyze(url, parsed, hostname)
+    l1_score, l1_flags, l1_meta = _url_dna.analyze(url, parsed, hostname, original_url=original_url, redirect_chain=redirect_chain)
     timings["layer1_sec"] = round(time.time() - t0, 3)
     all_scores["layer1"] = l1_score
     all_flags.extend(l1_flags)
@@ -2054,8 +2095,13 @@ def run_phishing_analysis_streaming(url, include_llm=True):
     start_total = time.time()
 
     # Normalize URL
+    original_url = url
     if not url.startswith(("http://", "https://")):
         url = "https://" + url
+
+    # === LAYER 0: URL Resolution ===
+    yield ("phase", {"phase": "layer0", "message": "Layer 0: Resolving final destination..."})
+    url, redirect_chain = _resolve_final_url(url)
 
     try:
         parsed = urlparse(url)
@@ -2072,7 +2118,7 @@ def run_phishing_analysis_streaming(url, include_llm=True):
     # === LAYER 1 ===
     yield ("phase", {"phase": "layer1", "message": "Layer 1: Analyzing URL structure..."})
     t0 = time.time()
-    l1_score, l1_flags, l1_meta = _url_dna.analyze(url, parsed, hostname)
+    l1_score, l1_flags, l1_meta = _url_dna.analyze(url, parsed, hostname, original_url=original_url, redirect_chain=redirect_chain)
     all_scores["layer1"] = l1_score
     all_flags.extend(l1_flags)
     all_metadata["layer1"] = l1_meta

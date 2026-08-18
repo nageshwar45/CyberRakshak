@@ -535,10 +535,26 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: Image.network(
-              'https://s0.wp.com/mshots/v1/${Uri.encodeComponent(_linkController.text)}?w=600',
+              'https://image.thum.io/get/width/600/crop/800/${_linkController.text}',
               width: double.infinity,
               height: 200,
               fit: BoxFit.cover,
+              loadingBuilder: (context, child, loadingProgress) {
+                if (loadingProgress == null) return child;
+                return Container(
+                  width: double.infinity,
+                  height: 200,
+                  color: isDark ? const Color(0xFF1A1D24) : Colors.grey[200],
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      value: loadingProgress.expectedTotalBytes != null
+                          ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes!
+                          : null,
+                      color: const Color(0xFF4CAF50),
+                    ),
+                  ),
+                );
+              },
               errorBuilder: (context, error, stackTrace) {
                 return Container(
                   width: double.infinity,
@@ -577,6 +593,8 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
           const SizedBox(height: 8),
           _buildReportDetail("SSL Status", result.sslStatus, result.sslStatus.contains('Valid'), isDark),
           _buildReportDetail("Global Blacklist", result.blacklistStatus, result.blacklistStatus.contains('Not Found') || result.blacklistStatus.contains('Not checked'), isDark),
+          _buildReportDetail("Domain Age", result.domainAge, !result.domainAge.contains('Day') && !result.domainAge.contains('New'), isDark),
+          _buildReportDetail("Certificate Age", result.certAge, result.certAge != 'Unknown', isDark),
           _buildInfoDetail("Registration Date", result.creationDate, isDark),
           _buildInfoDetail("Expiry Date", result.expiryDate, isDark),
           _buildInfoDetail("Registrar", result.registrarName, isDark),
