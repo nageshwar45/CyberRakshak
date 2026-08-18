@@ -117,6 +117,53 @@ KNOWN_BRANDS = [
     "uber", "ola", "airtel", "jio", "vodafone", "bsnl",
 ]
 
+# Official domains for strict TLD verification
+OFFICIAL_DOMAINS = {
+    "google": ["google.com", "google.co.in"],
+    "facebook": ["facebook.com", "fb.com"],
+    "amazon": ["amazon.com", "amazon.in"],
+    "apple": ["apple.com", "icloud.com"],
+    "microsoft": ["microsoft.com", "live.com"],
+    "paypal": ["paypal.com"],
+    "netflix": ["netflix.com"],
+    "instagram": ["instagram.com"],
+    "twitter": ["twitter.com", "x.com"],
+    "linkedin": ["linkedin.com"],
+    "whatsapp": ["whatsapp.com"],
+    "telegram": ["telegram.org"],
+    "dropbox": ["dropbox.com"],
+    "github": ["github.com"],
+    "stackoverflow": ["stackoverflow.com"],
+    "youtube": ["youtube.com", "youtu.be"],
+    "yahoo": ["yahoo.com"],
+    "outlook": ["outlook.com"],
+    "hotmail": ["hotmail.com"],
+    "gmail": ["gmail.com", "google.com"],
+    "icloud": ["icloud.com", "apple.com"],
+    "chase": ["chase.com"],
+    "wellsfargo": ["wellsfargo.com"],
+    "bankofamerica": ["bankofamerica.com"],
+    "citibank": ["citibank.com", "citi.com"],
+    "hdfc": ["hdfcbank.com"],
+    "icici": ["icicibank.com"],
+    "sbi": ["onlinesbi.sbi", "sbi.co.in"],
+    "axisbank": ["axisbank.com"],
+    "paytm": ["paytm.com"],
+    "phonepe": ["phonepe.com"],
+    "gpay": ["google.com"],
+    "flipkart": ["flipkart.com"],
+    "snapdeal": ["snapdeal.com"],
+    "myntra": ["myntra.com"],
+    "zomato": ["zomato.com"],
+    "swiggy": ["swiggy.com"],
+    "uber": ["uber.com"],
+    "ola": ["olacabs.com"],
+    "airtel": ["airtel.in"],
+    "jio": ["jio.com"],
+    "vodafone": ["vodafone.com", "vi.com", "myvi.in"],
+    "bsnl": ["bsnl.co.in"],
+}
+
 # Free/high-risk TLDs (historically abused for phishing)
 HIGH_RISK_TLDS = {
     "tk", "ml", "ga", "cf", "gq",          # Freenom free TLDs
@@ -379,7 +426,7 @@ class URLDNAAnalyzer:
         brand_match = self._check_brand_impersonation(hostname)
         metadata["brand_impersonation"] = brand_match
         if brand_match:
-            score += 25
+            score += 40
             flags.append(f"Possible brand impersonation: domain resembles '{brand_match}'")
 
         # --- 1o. High-risk TLD ---
@@ -445,16 +492,26 @@ class URLDNAAnalyzer:
                     return True
         return False
 
+
     def _check_brand_impersonation(self, hostname):
         """Check if domain name is suspiciously close to a known brand."""
         if not hostname:
             return None
-        _, domain, _ = _extract_domain_parts(hostname)
+        _, domain, tld = _extract_domain_parts(hostname)
         domain_lower = domain.lower()
 
-        # Exact match = not impersonation
+        # Exact match logic with official TLD verification
         if domain_lower in KNOWN_BRANDS:
-            return None
+            official_list = OFFICIAL_DOMAINS.get(domain_lower, [])
+            if not official_list:
+                return None  # We don't have official domains listed, give benefit of doubt
+            
+            # Check if the hostname ends with any official domain
+            # e.g., "support.phonepe.com" ends with "phonepe.com"
+            if any(hostname.lower().endswith(off) for off in official_list):
+                return None  # Official domain
+            else:
+                return domain_lower  # Exact match but WRONG TLD (e.g. phonepe.app)
 
         for brand in KNOWN_BRANDS:
             if len(brand) < 4:
@@ -1061,8 +1118,31 @@ class LivePageAnalyzer:
                 meta_refresh = soup.find("meta", {"http-equiv": re.compile(r"refresh", re.I)})
                 if meta_refresh:
                     results["meta_refresh"] = True
-                    score += 8
-                    flags.append("Meta refresh redirect detected")
+                    content = meta_refresh.get("content", "")
+                    meta_url = ""
+                    if "url=" in content.lower():
+                        parts = re.split(r"url=", content, flags=re.I)
+                        if len(parts) > 1:
+                            meta_url = parts[1].strip(" '\"")
+                    
+                    if meta_url and meta_url.startswith("http"):
+                        meta_parsed = urlparse(meta_url)
+                        meta_host = meta_parsed.hostname or ""
+                        if meta_host and hostname and meta_host != hostname:
+                            _, orig_domain, _ = _extract_domain_parts(hostname)
+                            _, meta_domain, _ = _extract_domain_parts(meta_host)
+                            if orig_domain.lower() != meta_domain.lower():
+                                score += 20
+                                flags.append(f"Meta refresh redirects to a different domain: {meta_host}")
+                            else:
+                                score += 8
+                                flags.append("Meta refresh redirect detected (same domain)")
+                        else:
+                            score += 8
+                            flags.append("Meta refresh redirect detected")
+                    else:
+                        score += 8
+                        flags.append("Meta refresh redirect detected")
 
                 # --- 5h. JavaScript obfuscation indicators ---
                 scripts = soup.find_all("script")
@@ -1366,24 +1446,28 @@ ML Phishing Probability: {l6_results.get('ml_score', 'N/A')}%
 Flags: {'; '.join(l6_flags) if l6_flags else 'None'}
 {threat_section}
 === YOUR TASK ===
-Based on ALL the intelligence above, write a threat narrative report in this exact format. Write as if you're briefing a non-technical person about what this URL is really doing:
+You are an expert Cybersecurity Analyst. A user has submitted the above URL for safety analysis. 
+
+We have provided a Combined Phishing Score and various flags as *one of the considering factors*, but DO NOT rely on them blindly. 
+CRITICAL INSTRUCTION: Use your internal pre-trained knowledge to evaluate the URL's domain. If the domain belongs to a well-known, legitimate brand (e.g., malwarebytes.com, github.com, google.com) and the URL structure looks correct, you MUST recognize it as a SAFE, legitimate website, regardless of any automated flags or keywords (like "malware" or "scam" in a blog post path).
+
+Write a clear report in this exact format. If the URL is safe, DO NOT invent an attack scenario. Simply explain what the legitimate page is about. Write as if you're briefing a non-technical person.
 
 **VERDICT**: [SAFE / SUSPICIOUS / DANGEROUS]
 **CONFIDENCE**: [HIGH / MEDIUM / LOW]
 
-**Attack Scenario**:
-(2-3 sentences describing what this URL is and what the attacker set up)
+**Scenario / Purpose**:
+(If malicious: Describe the attack setup. If safe: Explain what this legitimate URL/brand is for)
 
 **What Would Happen If You Opened This Link**:
 1. (Step-by-step, numbered list of exactly what would happen)
 2. ...
-3. ...
 
-**The Attacker's True Goal**:
-(1-2 sentences explaining the real motive behind this URL)
+**Attacker's Goal (or N/A)**:
+(If malicious: Explain the real motive. If safe: Write "N/A - This is a legitimate website")
 
-**Who Is Being Targeted**:
-(1 sentence about who this attack is designed for)
+**Who Is Being Targeted (or N/A)**:
+(If malicious: Who this attack is designed for. If safe: Write "N/A - This is a legitimate website")
 
 **Recommendation**:
 (2-3 sentences of clear, actionable advice for the user)
@@ -1467,7 +1551,7 @@ _llm_verdict = LLMPhishingVerdict()
 # ADAPTIVE CONFIDENCE-WEIGHTED SCORING
 # ============================================================================
 def _calculate_final_score(l1_score, l2_score, l3_score, l4_score, l5_score, l6_score,
-                           l2_results, l6_results, hostname=""):
+                           l2_results, l3_results, l5_results, l6_results, hostname=""):
     """
     Adaptive Confidence-Weighted Scoring Algorithm v2.
 
@@ -1556,6 +1640,30 @@ def _calculate_final_score(l1_score, l2_score, l3_score, l4_score, l5_score, l6_
         # Minor corroboration
         raw_total = min(raw_total * 1.15, 100)
 
+    # --- Score Floor for Severe Indicators ---
+    # Don't let a 0% ML score wash out a severe Layer 1 (e.g. Brand Impersonation)
+    # or Layer 5 (e.g. Malicious Redirect) finding.
+    highest_non_ml = max(l1_score, l3_score, l4_score, l5_score)
+
+    extra_flags = []
+
+    # --- Cross-Layer Heuristic: The Burner Domain ---
+    # If the site is unreachable (or forcefully redirects cross-domain) AND 
+    # its WHOIS registration data is completely hidden/missing, it's highly 
+    # indicative of a burner domain used for phishing or a taken-down threat.
+    page_fetched = l5_results.get("page_fetched", True)
+    has_malicious_redirect = any("redirects to a different domain" in f for f in l5_results.get("flags", []))
+    whois_missing = l3_results.get("domain_age_days") is None
+    
+    if whois_missing and (not page_fetched or has_malicious_redirect):
+        # Force a massive penalty floor
+        highest_non_ml = max(highest_non_ml, 45)
+        extra_flags.append("BURNER DOMAIN DETECTED: URL is unreachable and WHOIS registration data is completely hidden/missing.")
+
+    if highest_non_ml >= 40:
+        # If any single layer found a major threat, enforce a high floor
+        raw_total = max(raw_total, float(highest_non_ml))
+
     # --- Trusted TLD Bonus ---
     is_trusted_tld = False
     if hostname:
@@ -1583,16 +1691,24 @@ def _calculate_final_score(l1_score, l2_score, l3_score, l4_score, l5_score, l6_
     total_score = min(int(round(raw_total)), 100)
 
     # Determine verdict
+    page_fetched = l5_results.get("page_fetched", True)
+    
     if total_score >= 70:
         verdict = "HIGH RISK — Likely phishing attempt"
     elif total_score >= 40:
         verdict = "SUSPICIOUS — Exercise caution"
     elif total_score >= 20:
-        verdict = "LOW RISK — Appears legitimate"
+        if not page_fetched:
+            verdict = "SUSPICIOUS — Unreachable URL with risk factors"
+        else:
+            verdict = "LOW RISK — Appears legitimate"
     else:
-        verdict = "SAFE — No threats detected"
+        if not page_fetched:
+            verdict = "INACTIVE — URL is unreachable or dead"
+        else:
+            verdict = "SAFE — No threats detected"
 
-    return total_score, verdict
+    return total_score, verdict, extra_flags
 
 
 # ============================================================================
@@ -1994,11 +2110,18 @@ def run_phishing_analysis(url, include_llm=False):
     print(f"[Phishing Engine] Layer 6 (ML Classifier): score={l6_score} (Raw ML Probability: {raw_ml_prob}%), time={timings['layer6_sec']}s")
 
     # === Calculate total score using Adaptive Confidence-Weighted Scoring ===
-    total_score, verdict = _calculate_final_score(
+    total_score, verdict, extra_flags = _calculate_final_score(
         l1_score, l2_score, l3_score, l4_score, l5_score, l6_score,
-        l2_results, l6_results, hostname
+        l2_results, l3_results, l5_results, l6_results, hostname
     )
     all_scores["total"] = total_score
+    all_flags.extend(extra_flags)
+    # Insert extra flags at the VERY BEGINNING of all_flags so it shows up first!
+    if extra_flags:
+        for flag in reversed(extra_flags):
+            if flag in all_flags:
+                all_flags.remove(flag)
+            all_flags.insert(0, flag)
 
     # If the URL is safe, filter out high ML warnings that were overruled by consensus
     # to avoid confusing the user with scary flags on safe URLs.
@@ -2213,11 +2336,17 @@ def run_phishing_analysis_streaming(url, include_llm=True):
     all_metadata["layer6"] = l6_results
     all_metadata["layer6_flags"] = l6_flags
     # Calculate total score BEFORE yielding layer 6, so we can filter ML flags if needed
-    total_score, verdict = _calculate_final_score(
+    total_score, verdict, extra_flags = _calculate_final_score(
         l1_score, l2_score, l3_score, l4_score, l5_score, l6_score,
-        l2_results, l6_results, hostname
+        l2_results, l3_results, l5_results, l6_results, hostname
     )
     all_scores["total"] = total_score
+    
+    if extra_flags:
+        for flag in reversed(extra_flags):
+            if flag in all_flags:
+                all_flags.remove(flag)
+            all_flags.insert(0, flag)
 
     # Filter out ML flags if the final verdict is SAFE
     if total_score < 40:
