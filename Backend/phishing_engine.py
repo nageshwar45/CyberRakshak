@@ -689,6 +689,7 @@ class DNSWHOISInvestigator:
                         creation_date = creation_date.replace(tzinfo=timezone.utc)
                     age_days = (datetime.now(timezone.utc) - creation_date).days
                     results["domain_age_days"] = age_days
+                    results["creation_date"] = creation_date.strftime("%Y-%m-%d")
                     if age_days < 7:
                         score += 30
                         flags.append(f"Domain registered only {age_days} days ago — extremely new")
@@ -699,6 +700,13 @@ class DNSWHOISInvestigator:
                         score += 10
                         flags.append(f"Domain registered {age_days} days ago — relatively new")
 
+                # Expiration date
+                expiration_date = w.expiration_date
+                if isinstance(expiration_date, list):
+                    expiration_date = expiration_date[0]
+                if expiration_date:
+                    results["expiration_date"] = expiration_date.strftime("%Y-%m-%d")
+
                 # Registrar
                 registrar = str(w.registrar or "").lower()
                 results["registrar"] = w.registrar or "Unknown"
@@ -707,6 +715,9 @@ class DNSWHOISInvestigator:
                         score += 8
                         flags.append(f"Registrar '{w.registrar}' is commonly used for phishing")
                         break
+                        
+                # Registrant
+                results["registrant"] = w.name or w.org or "Unknown/Privacy Protected"
 
                 # WHOIS privacy
                 if w.name and "privacy" in str(w.name).lower():
@@ -1144,21 +1155,17 @@ class PhishingMLClassifier:
             score = 0
             flags = []
 
-            # Proportional scoring: ML contributes a continuous score
-            # proportional to its confidence, capped at 65 so it can't
-            # single-handedly push the total to HIGH RISK (needs other
-            # layers to agree for that).
+            # The Golden Model is highly accurate, so we pass its true probability
+            # score directly to the engine without artificial suppression.
+            score = int(ml_score)
+            
             if ml_score >= 75:
-                score = min(int(ml_score * 0.65), 65)
                 flags.append(f"ML Classifier: {ml_score}% phishing probability (HIGH)")
             elif ml_score >= 50:
-                score = int(ml_score * 0.50)
                 flags.append(f"ML Classifier: {ml_score}% phishing probability (MODERATE)")
             elif ml_score >= 30:
-                score = int(ml_score * 0.35)
                 flags.append(f"ML Classifier: {ml_score}% phishing probability (LOW-MODERATE)")
             elif ml_score >= 15:
-                score = int(ml_score * 0.20)
                 flags.append(f"ML Classifier: {ml_score}% phishing probability (LOW)")
 
             return score, flags, results
@@ -1465,12 +1472,12 @@ def _calculate_final_score(l1_score, l2_score, l3_score, l4_score, l5_score, l6_
     l2_weight = 0.25 if l2_is_threat else 0.08  # Asymmetric: strong positive, weak negative
 
     weights = {
-        "l1": 0.22,   # URL structure signals
+        "l1": 0.15,   # URL structure signals
         "l2": l2_weight,
-        "l3": 0.18,   # DNS/WHOIS
-        "l4": 0.12,   # SSL/TLS
-        "l5": 0.18,   # Page content
-        "l6": 0.12,   # ML classifier
+        "l3": 0.10,   # DNS/WHOIS
+        "l4": 0.10,   # SSL/TLS
+        "l5": 0.15,   # Page content
+        "l6": 0.35,   # ML classifier (Golden Model unlocked)
     }
 
     scores = {
@@ -1519,16 +1526,18 @@ def _calculate_final_score(l1_score, l2_score, l3_score, l4_score, l5_score, l6_
         raw_total = max(raw_total, 75)
 
     # --- Multi-Layer Threat Consensus ---
-    # When 3+ NON-ML layers independently flag issues (score >= 10), that's
-    # strong corroboration. New phishing URLs won't be in blacklists, but
-    # they'll trigger URL structure, DNS, SSL, and page content checks.
+    # With the Golden Model unleashed, the raw_total is naturally highly accurate.
+    # We no longer need to artificially stomp the score to exactly 55 or 45.
+    # Instead, if multiple layers strongly corroborate, we gently scale the score
+    # to ensure it securely crosses the critical thresholds, but we allow it
+    # to naturally reach up to 100 on its own.
     threat_layers = sum(1 for s in [l1_score, l3_score, l4_score, l5_score] if s >= 10)
     if threat_layers >= 3:
-        # Strong multi-layer agreement — boost the score
-        raw_total = max(raw_total, 55)
+        # Strong corroboration: Boost the raw score by a 1.25x multiplier
+        raw_total = min(raw_total * 1.25, 100)
     elif threat_layers >= 2 and l1_score >= 25:
-        # 2 layers + strong URL DNA signal — likely suspicious
-        raw_total = max(raw_total, 45)
+        # Minor corroboration
+        raw_total = min(raw_total * 1.15, 100)
 
     # --- Trusted TLD Bonus ---
     is_trusted_tld = False
@@ -1940,7 +1949,8 @@ def run_phishing_analysis(url, include_llm=False):
     all_flags.extend(l6_flags)
     all_metadata["layer6"] = l6_results
     all_metadata["layer6_flags"] = l6_flags
-    print(f"[Phishing Engine] Layer 6 (ML Classifier): score={l6_score}, time={timings['layer6_sec']}s")
+    raw_ml_prob = l6_results.get("ml_score", "N/A")
+    print(f"[Phishing Engine] Layer 6 (ML Classifier): score={l6_score} (Raw ML Probability: {raw_ml_prob}%), time={timings['layer6_sec']}s")
 
     # === Calculate total score using Adaptive Confidence-Weighted Scoring ===
     total_score, verdict = _calculate_final_score(
@@ -2107,6 +2117,10 @@ def run_phishing_analysis_streaming(url, include_llm=True):
         "time_sec": round(time.time() - t2, 3),
         "domain_age_days": l3_results.get("domain_age_days"),
         "registrar": l3_results.get("registrar", "Unknown"),
+        "creation_date": l3_results.get("creation_date", "Unknown"),
+        "expiration_date": l3_results.get("expiration_date", "Unknown"),
+        "registrant": l3_results.get("registrant", "Unknown"),
+        "resolved_ip": l3_results.get("resolved_ip", "Unknown"),
     })
 
     # === LAYER 4 ===

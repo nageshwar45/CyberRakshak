@@ -519,10 +519,69 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
           const SizedBox(height: 20),
           const Divider(),
           const SizedBox(height: 10),
+          // Screenshot section
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Website Preview',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: isDark ? Colors.white70 : Colors.black87,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.network(
+              'https://s0.wp.com/mshots/v1/${Uri.encodeComponent(_linkController.text)}?w=600',
+              width: double.infinity,
+              height: 200,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) {
+                return Container(
+                  width: double.infinity,
+                  height: 200,
+                  color: isDark ? const Color(0xFF1A1D24) : Colors.grey[200],
+                  child: Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.broken_image_rounded, size: 40, color: Colors.grey[500]),
+                        const SizedBox(height: 8),
+                        Text('Preview unavailable', style: TextStyle(color: Colors.grey[500])),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Divider(),
+          const SizedBox(height: 10),
+
           // Detailed report from backend
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Domain & Registration Details',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: isDark ? Colors.white70 : Colors.black87,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
           _buildReportDetail("SSL Status", result.sslStatus, result.sslStatus.contains('Valid'), isDark),
-          _buildReportDetail("Domain Age", result.domainAge, !result.domainAge.contains('Day') && !result.domainAge.contains('New'), isDark),
           _buildReportDetail("Global Blacklist", result.blacklistStatus, result.blacklistStatus.contains('Not Found') || result.blacklistStatus.contains('Not checked'), isDark),
+          _buildInfoDetail("Registration Date", result.creationDate, isDark),
+          _buildInfoDetail("Expiry Date", result.expiryDate, isDark),
+          _buildInfoDetail("Registrar", result.registrarName, isDark),
+          _buildInfoDetail("Registrant", result.registrantName, isDark),
+          _buildInfoDetail("IP Address", result.ipAddress, isDark),
           // Flags section
           if (result.flags.isNotEmpty) ...[
             const SizedBox(height: 15),
@@ -619,6 +678,25 @@ class _PhishingPageState extends State<PhishingPage> with TickerProviderStateMix
             child: Text(
               value,
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: status ? const Color(0xFF4CAF50) : const Color(0xFFF44336)),
+              textAlign: TextAlign.end,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInfoDetail(String label, String value, bool isDark) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+          Flexible(
+            child: Text(
+              value,
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isDark ? Colors.white70 : Colors.black87),
               textAlign: TextAlign.end,
             ),
           ),

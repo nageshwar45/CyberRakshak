@@ -114,6 +114,11 @@ class PhishingResult {
   final Map<String, dynamic> timings;
   final String? llmVerdict;
   final Map<String, dynamic>? threatProfile;
+  final String creationDate;
+  final String expiryDate;
+  final String registrarName;
+  final String registrantName;
+  final String ipAddress;
 
   PhishingResult({
     required this.isSafe,
@@ -128,24 +133,37 @@ class PhishingResult {
     this.timings = const {},
     this.llmVerdict,
     this.threatProfile,
+    this.creationDate = 'Unknown',
+    this.expiryDate = 'Unknown',
+    this.registrarName = 'Unknown',
+    this.registrantName = 'Unknown',
+    this.ipAddress = 'Unknown',
   });
 
-  factory PhishingResult.fromJson(Map<String, dynamic> json) => PhishingResult(
-    isSafe: json['safe'] ?? true,
-    sslStatus: json['ssl_status'] ?? 'Unknown',
-    domainAge: json['domain_age'] ?? 'Unknown',
-    blacklistStatus: json['blacklist_status'] ?? 'Not Found',
-    phishingScore: json['phishing_score'] ?? 0,
-    verdict: json['verdict'] ?? '',
-    flags: List<String>.from(json['flags'] ?? []),
-    layerScores: Map<String, dynamic>.from(json['layer_scores'] ?? {}),
-    layerResults: Map<String, dynamic>.from(json['layer_results'] ?? {}),
-    timings: Map<String, dynamic>.from(json['timings'] ?? {}),
-    llmVerdict: json['llm_verdict'],
-    threatProfile: json['threat_profile'] != null
-        ? Map<String, dynamic>.from(json['threat_profile'])
-        : null,
-  );
+  factory PhishingResult.fromJson(Map<String, dynamic> json) {
+    final layer3 = (json['layer_results'] ?? {})['layer3_dns_whois'] ?? {};
+    return PhishingResult(
+      isSafe: json['safe'] ?? true,
+      sslStatus: json['ssl_status'] ?? 'Unknown',
+      domainAge: json['domain_age'] ?? 'Unknown',
+      blacklistStatus: json['blacklist_status'] ?? 'Not Found',
+      phishingScore: json['phishing_score'] ?? 0,
+      verdict: json['verdict'] ?? '',
+      flags: List<String>.from(json['flags'] ?? []),
+      layerScores: Map<String, dynamic>.from(json['layer_scores'] ?? {}),
+      layerResults: Map<String, dynamic>.from(json['layer_results'] ?? {}),
+      timings: Map<String, dynamic>.from(json['timings'] ?? {}),
+      llmVerdict: json['llm_verdict'],
+      threatProfile: json['threat_profile'] != null
+          ? Map<String, dynamic>.from(json['threat_profile'])
+          : null,
+      creationDate: layer3['creation_date'] ?? 'Unknown',
+      expiryDate: layer3['expiration_date'] ?? 'Unknown',
+      registrarName: layer3['registrar'] ?? 'Unknown',
+      registrantName: layer3['registrant'] ?? 'Unknown',
+      ipAddress: layer3['resolved_ip'] ?? 'Unknown',
+    );
+  }
 }
 
 // ─────────────────────────────────────────────────────────
