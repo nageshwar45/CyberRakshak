@@ -96,7 +96,7 @@ JADX_CANDIDATES = [
 OLLAMA_TAGS_URL = "http://127.0.0.1:11434/api/tags"
 OLLAMA_GENERATE_URL = "http://127.0.0.1:11434/api/generate"
 OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "deepseek-coder:6.7b")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1:8b")
 
 # --- Timeout configuration -------------------------------------------------
 # CPU-only inference is SLOW (~260-500 ms/token). Ollama's built-in GIN HTTP
