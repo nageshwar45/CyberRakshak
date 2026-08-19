@@ -96,7 +96,7 @@ JADX_CANDIDATES = [
 OLLAMA_TAGS_URL = "http://127.0.0.1:11434/api/tags"
 OLLAMA_GENERATE_URL = "http://127.0.0.1:11434/api/generate"
 OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "gemma4:12b")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "deepseek-coder:6.7b")
 
 # --- Timeout configuration -------------------------------------------------
 # CPU-only inference is SLOW (~260-500 ms/token). Ollama's built-in GIN HTTP
@@ -1969,7 +1969,7 @@ def build_prompt(manifest_data, urls, framework, code, strings_xml, capabilities
                               f"Combined ML ensemble verdict: {ensemble_label} ({combined:.1f}%).")
 
     parts = [
-        "You are an Expert Android Application Security Analyst.",
+         "You are an Expert Android Application Security Analyst.",
         "Analyze this APK based ONLY on the extracted data below. Be objective and evidence-driven.",
         "Rules:",
         "- Do NOT assume malicious intent from standard Android APIs or common permissions.",
