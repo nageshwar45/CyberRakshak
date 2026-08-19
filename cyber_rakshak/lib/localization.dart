@@ -157,6 +157,7 @@ class S {
       'previous': 'Previous',
       'next': 'Next',
       'finish': 'Finish',
+      'connectWithUs': 'Connect With Us',
     },
     'mr': {
       'appTitle': 'सायबर रक्षक',
@@ -306,6 +307,7 @@ class S {
       'previous': 'मागील',
       'next': 'पुढे',
       'finish': 'पूर्ण',
+      'connectWithUs': 'आमच्याशी संपर्क साधा',
     },
     'hi': {
       'appTitle': 'साइबर रक्षक',
@@ -455,6 +457,7 @@ class S {
       'previous': 'पिछला',
       'next': 'अगला',
       'finish': 'समाप्त',
+      'connectWithUs': 'हमसे जुड़ें',
     },
     'gu': {
       'appTitle': 'સાયબર રક્ષક',
@@ -604,6 +607,7 @@ class S {
       'previous': 'પાછળ',
       'next': 'આગળ',
       'finish': 'પૂર્ણ',
+      'connectWithUs': 'અમારી સાથે જોડાઓ',
     },
     'te': {
       'appTitle': 'సైబర్ రక్షక్',
@@ -753,6 +757,7 @@ class S {
       'previous': 'మునుపటి',
       'next': 'తదుపరి',
       'finish': 'ముగించు',
+      'connectWithUs': 'మమ్మల్ని సంప్రదించండి',
     },
   };
 
@@ -906,6 +911,7 @@ class S {
   String get previous => get('previous');
   String get next => get('next');
   String get finish => get('finish');
+  String get connectWithUs => get('connectWithUs');
 }
 
 class AppLocalizationsDelegate extends LocalizationsDelegate<S> {

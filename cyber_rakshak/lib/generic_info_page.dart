@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'utils.dart';
 import 'localization.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 
 class GenericInfoPage extends StatelessWidget {
   final String title;
@@ -93,12 +94,21 @@ class GenericInfoPage extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 20),
-                        Text(
-                          content,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: isDark ? Colors.white70 : const Color(0xFF757575),
-                            height: 1.6,
+                        MarkdownBody(
+                          data: content,
+                          styleSheet: MarkdownStyleSheet(
+                            p: TextStyle(
+                              fontSize: 14,
+                              color: isDark ? Colors.white70 : const Color(0xFF757575),
+                              height: 1.6,
+                            ),
+                            listBullet: TextStyle(
+                              color: isDark ? Colors.white70 : const Color(0xFF757575),
+                            ),
+                            strong: TextStyle(
+                              color: isDark ? Colors.white : const Color(0xFF081B3A),
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ],

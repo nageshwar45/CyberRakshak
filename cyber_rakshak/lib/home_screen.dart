@@ -23,6 +23,7 @@ import 'chatbot_page.dart';
 
 import 'dart:async';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.title});
@@ -669,26 +670,27 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           _buildAnimatedDrawerItem(1, Icons.help_outline_rounded, s.helpSupport, isDark, GenericInfoPage(
             title: s.helpSupport,
             icon: Icons.help_outline_rounded,
-            content: "Welcome to CyberRakshak Support. We are here to help you stay safe online and get the most out of our app.\n\n1. Frequently Asked Questions (FAQs)\nQ: How does CyberRakshak protect my phone?\n\nA: CyberRakshak scans your device, installed apps, and incoming links/messages in real-time to identify malware, phishing attempts, and suspicious security risks.\n\nQ: Why does CyberRakshak need permissions like Storage or Notifications?\n\nA: These permissions are essential to scan files for potential threats and immediately notify you when a dangerous link or scam is detected. We do not use these permissions to read or store your private data.\n\nQ: Is CyberRakshak completely free to use?\n\nA: CyberRakshak offers essential security features for free.",
+            content: "### APK Scan\n* Select an APK, start the scan, and wait for the analysis result. Scan time may vary depending on file size, network connection, and server processing.\n\n### URL Scan\n* Submit a suspicious URL through the URL analysis feature to check for potential phishing or security risks.\n\n### Login Issues\n* Check your internet connection and login details. If the problem continues, try again later or contact support.\n\n### Upload Issues\n* Make sure the selected file is a valid APK and that the application has the required file-access permission.\n\n### Notifications\n* Check your device settings and make sure CyberRakshak has notification permission enabled.\n\n### AI Chatbot\n* The chatbot provides cybersecurity-related assistance. AI responses may not always be completely accurate, so verify important information from reliable sources.\n\n### Report a Problem\n* When contacting support, provide the problem description, relevant error message, and the steps that caused the issue. Never share passwords or authentication codes.\n\n### Contact Support\n* For any questions, issues, or feedback, contact us at:\n**cyberrakshak.support@gmail.com**",
           )),
           _buildAnimatedDrawerItem(2, Icons.description_outlined, s.termsConditions, isDark, GenericInfoPage(
             title: s.termsConditions,
             icon: Icons.description_outlined,
-            content: "1. Acceptance of Terms\nBy installing or using the CyberRakshak app, you agree to comply with and be bound by these Terms and Conditions.\n\nIf you do not agree with any part of these terms, please do not use the application.\n\n2. Permissions & Privacy\nThe app requires certain device permissions (e.g., Notifications, Storage, Accessibility, etc.) to function effectively and provide security features.\n\nTo understand how your personal data and information are collected and protected, please review our Privacy Policy.\n\n3. Limitation of Liability\nCyberRakshak strives to provide the best possible protection against cyber threats, scams, and malware.\n\nHowever, no digital security solution can guarantee 100% absolute protection.\n\nCyberRakshak and its team shall not be held liable for any financial or personal loss resulting from third-party cyberattacks, data breaches, or user negligence.\n\n4. Intellectual Property Rights\nAll logos, designs, source code, content, and features within CyberRakshak are the intellectual property of the app owners.\n\nCopying, modifying, reverse engineering, or redistributing any part of this app without prior written permission is strictly prohibited.\n\n5. Modifications to Services and Terms\nWe reserve the right to modify, update, or discontinue any feature of the app or these terms at any time without prior notice.\n\nContinued use of the app after changes are published constitutes acceptance of the updated terms.\n\n6. Account Termination\nWe reserve the right to suspend or terminate your access to the app at our sole discretion if any misuse or violation of these terms occurs.",
+            content: "### Terms and Conditions\nBy using CyberRakshak, you agree to these Terms and Conditions.\n\n### Acceptable Use\n* CyberRakshak must be used only for lawful and legitimate cybersecurity purposes.\n* Users must not use the application for unauthorized access, attacks, harmful activities, or illegal content.\n\n### User Responsibility\n* Users are responsible for the APK files, URLs, and other content they submit.\n* Do not upload confidential or sensitive information unnecessarily.\n\n### Analysis Results\n* CyberRakshak uses automated analysis and machine learning techniques.\n* Detection results may not always be accurate, so they should be treated as security indicators rather than absolute guarantees.\n\n### Service Availability\n* The application may occasionally be unavailable due to maintenance, technical problems, network issues, or third-party services.\n\n### Liability\n* CyberRakshak is a security assistance tool. Users should not rely solely on its results for important security decisions.\n\n* These terms may be updated when the application or its services change.",
           )),
           _buildAnimatedDrawerItem(3, Icons.privacy_tip_outlined, s.privacyPolicy, isDark, GenericInfoPage(
             title: s.privacyPolicy,
             icon: Icons.privacy_tip_outlined,
-            content: "CyberRakshak (\"we,\" \"our,\" or \"us\") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our mobile application.\n\n1. Information We Collect\nTo provide effective cyber security and protection features, we may collect the following types of information:\n\nPersonal Information: Basic details such as your name, email address, or phone number if you create an account or contact support.\n\nDevice Information: Details about your mobile device, including device model, operating system version, unique device identifiers, and network information.\n\nApp Usage & Threat Data: Information regarding installed applications, suspicious links/SMS detected, and security logs to identify potential malware or cyber threats.\n\n2. Permissions Required\nTo deliver real-time security alerts and threat protection, CyberRakshak may request specific permissions, such as:\n\nNotification Access: To alert you immediately about detected security risks or threats.\n\nStorage Access: To scan downloaded files for potential malware or viruses.\n\nAccessibility / SMS Permissions (if applicable): To detect phishing links or fraudulent messages in real time.\n\nNote: All requested permissions are used strictly for security purposes and never to spy on or illegally access your personal data.\n\n3. How We Use Your Information\nWe use the collected information solely to:\n\nProvide, maintain, and improve the app’s core security features.\n\nDetect and prevent cyber threats, malware, and fraudulent activities.\n\nSend security alerts, app updates, and support messages.\n\nImprove overall app performance and user experience.\n\n4. Data Protection & Security\nNo Selling of Data: We do NOT sell, trade, or rent your personal data or device information to third parties.\n\nData Encryption: We implement industry-standard encryption and security measures to protect your data against unauthorized access, loss, or misuse.\n\n5. Third-Party Services\nThe app may utilize trusted third-party service providers (such as Google Play Services or analytics tools) to help analyze app performance. These third parties have access to minimal data necessary to perform their tasks and are obligated not to disclose or use it for any other purpose.\n\n6. Children's Privacy\nCyberRakshak does not knowingly collect personal information from children under the age of 13. If you believe a child has provided us with personal data, please contact us so we can promptly delete it.\n\n7. Changes to This Privacy Policy\nWe may update our Privacy Policy from time to time. Any changes will be posted within the app or on our official website with an updated \"Last Updated\" date.",
+            content: "### Privacy Policy\nCyberRakshak respects user privacy and handles information responsibly.\n\n### Information We May Process\n* Account information used for login/authentication.\n* APK files and URLs submitted for analysis.\n* Scan results and scan history.\n* Technical information required for app functionality.\n\n### How We Use Information\n* The information may be used to perform security analysis, provide scan results, maintain scan history, improve application performance, and provide chatbot/AI assistance.\n* CyberRakshak may use Firebase and other third-party services for authentication, storage, notifications, and application functionality.\n\n### User Safety\n* Users should avoid uploading unnecessary personal or sensitive information.\n* We take reasonable measures to protect user information, but no online system can guarantee complete security.\n\n* This Privacy Policy may be updated when application features or data practices change.",
           )),
           _buildAnimatedDrawerItem(4, Icons.feedback_outlined, s.feedback, isDark, const FeedbackPage()),
           _buildAnimatedDrawerItem(5, Icons.info_outline_rounded, s.aboutUs, isDark, GenericInfoPage(
             title: s.aboutUs,
             icon: Icons.info_outline_rounded,
-            content: "CyberRakshak is an initiative to create a secure digital environment for every Indian citizen. Built with modern AI-driven threat detection.",
+            content: "### About Us\n* CyberRakshak is a cybersecurity application designed to help users detect potentially malicious Android applications and suspicious or phishing URLs.\n* The application uses static analysis, dynamic analysis, machine learning models, and security detection techniques to analyze APK files and links and provide understandable security results.\n\n### Our Goal\n* Our goal is to improve cybersecurity awareness and help users make safer decisions before installing unknown applications or opening suspicious links.\n* CyberRakshak is developed as a cybersecurity project and its results should be considered as security assistance, not an absolute guarantee of safety.",
           )),
           const Divider(),
           _buildAnimatedDrawerItem(6, Icons.logout_rounded, s.logOut, isDark, const AuthScreen(), isLogout: true),
+          _buildConnectWithUs(isDark, s),
           const Spacer(),
           const Padding(
             padding: EdgeInsets.all(20.0),
@@ -703,6 +705,203 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         ],
       ),
     ),
+    );
+  }
+
+  void _launchURL(String url) async {
+    final Uri uri = Uri.parse(url);
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not launch $url')),
+        );
+      }
+    }
+  }
+
+  void _showInstagramOptions() {
+    final ids = ['niranjan_bachhav', 'patilnageshwar_45', 'lakhan_khairnar_007'];
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return Container(
+          padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF12151C) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text("Instagram", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 15),
+              ...ids.map((id) => ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE1306C).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.alternate_email, color: Color(0xFFE1306C), size: 20),
+                ),
+                title: Text(id, style: const TextStyle(fontWeight: FontWeight.w500)),
+                trailing: const Icon(Icons.open_in_new_rounded, size: 16, color: Colors.grey),
+                onTap: () {
+                  Navigator.pop(context);
+                  _launchURL('https://www.instagram.com/$id/');
+                },
+              )),
+              const SizedBox(height: 10),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showGoogleOptions() {
+    final emails = [
+      'niranjanbachhav25@gmail.com',
+      'patilnageshwar45@gmail.com',
+      'laxmankhairnar168@gmail.com',
+      'meghadeore371@gmail.com'
+    ];
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return Container(
+          padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF12151C) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text("Google (Email)", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 15),
+              ...emails.map((email) => ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF4285F4).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.email_outlined, color: Color(0xFF4285F4), size: 20),
+                ),
+                title: Text(email, style: const TextStyle(fontWeight: FontWeight.w500)),
+                trailing: const Icon(Icons.open_in_new_rounded, size: 16, color: Colors.grey),
+                onTap: () {
+                  Navigator.pop(context);
+                  _launchURL('mailto:$email');
+                },
+              )),
+              const SizedBox(height: 10),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildConnectWithUs(bool isDark, S s) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 24, right: 24, top: 10, bottom: 25),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            s.connectWithUs,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white : const Color(0xFF081B3A),
+            ),
+          ),
+          const SizedBox(height: 15),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.start,
+            children: [
+              _buildSocialIcon(
+                imageUrl: 'https://cdn-icons-png.flaticon.com/512/174/174855.png',
+                onTap: _showInstagramOptions,
+              ),
+              const SizedBox(width: 20),
+              _buildSocialIcon(
+                imageUrl: 'https://cdn-icons-png.flaticon.com/512/2991/2991148.png',
+                onTap: _showGoogleOptions,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSocialIcon({required String imageUrl, required VoidCallback onTap}) {
+    return ResponsiveButton(
+      onTap: onTap,
+      child: Container(
+        width: 60,
+        height: 60,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(15),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.08),
+              blurRadius: 15,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.network(
+            imageUrl,
+            fit: BoxFit.contain,
+            loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    value: loadingProgress.expectedTotalBytes != null
+                        ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes!
+                        : null,
+                  ),
+                ),
+              );
+            },
+            errorBuilder: (context, error, stackTrace) => const Icon(Icons.broken_image_outlined, size: 24, color: Colors.grey),
+          ),
+        ),
+      ),
     );
   }
 
