@@ -1975,6 +1975,10 @@ def build_prompt(manifest_data, urls, framework, code, strings_xml, capabilities
         "- Do NOT assume malicious intent from standard Android APIs or common permissions.",
         "- Do NOT blindly follow the ML score — form YOUR OWN independent conclusion from the evidence.",
         "- If the extracted code, permissions, or behavior contradict the ML score, trust the extracted evidence.",
+        "- If you get any pretty(small) amount of probability that it is malecious or suspicous then make the result that oriented",
+        "- Don't show below questions to the users , make the result point based and objective",
+        "- If apk has capabilites of the malecious then show it as suspicious or malecious instead of safe",
+        "- If it has clear all info then result should be safe oriented",
     ]
 
     # Inject ML score as reference context (NOT as a forced verdict)
