@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'api_service.dart';
+import 'widgets/typing_indicator.dart';
 
 class ChatbotPage extends StatefulWidget {
   const ChatbotPage({super.key});
@@ -124,17 +126,6 @@ class _ChatbotPageState extends State<ChatbotPage> {
                   },
                 ),
               ),
-              if (_isTyping)
-                Padding(
-                  padding: const EdgeInsets.only(left: 20, bottom: 10),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Rakshak AI is typing...',
-                      style: TextStyle(color: Colors.grey[500], fontStyle: FontStyle.italic),
-                    ),
-                  ),
-                ),
               _buildMessageComposer(isDark),
             ],
           ),
@@ -187,14 +178,50 @@ class _ChatbotPageState extends State<ChatbotPage> {
                         ),
                       ],
                     )
-                  : null, // No decoration for chatbot (floating text)
-              child: Text(
-                text,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 15,
-                ),
-              ),
+                  : BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.1),
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(20),
+                        topRight: Radius.circular(20),
+                        bottomLeft: Radius.circular(0),
+                        bottomRight: Radius.circular(20),
+                      ),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+                    ),
+              child: isUser
+                  ? Text(
+                      text,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                      ),
+                    )
+                  : text.isEmpty && _isTyping
+                      ? const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 8.0),
+                          child: TypingIndicator(),
+                        )
+                      : MarkdownBody(
+                          data: text,
+                          selectable: true,
+                          styleSheet: MarkdownStyleSheet(
+                            p: const TextStyle(color: Colors.white, fontSize: 15),
+                            h1: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+                            h2: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
+                            h3: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                            h4: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                            h5: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                            h6: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                            em: const TextStyle(color: Colors.white, fontStyle: FontStyle.italic),
+                            strong: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                            code: TextStyle(color: Colors.greenAccent[100], backgroundColor: Colors.transparent, fontFamily: 'monospace'),
+                            codeblockDecoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.5),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            listBullet: const TextStyle(color: Colors.white),
+                          ),
+                        ),
             ),
           ),
           if (isUser)
